@@ -1,0 +1,295 @@
+{
+  "name": "Wallet Profile Lookup \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Wallet Profile Lookup \u2014 AgentLogic Chain Data\n\nWebhook-triggered one-shot lookup. POST JSON to the webhook; the workflow validates the input, calls the AgentLogic API once with your key, and responds with a normalized JSON result plus a plain-text summary.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and set your own AgentLogic API key (`al1_...`). It goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it to register the production webhook URL.\n\n**Cost:** see README.md.\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "bfbe1e5f-b2e8-4a00-9bf1-708610eac728",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agentlogic-wallet-profile",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "50c17221-eba8-4e39-81e7-b68e82fc89c9",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "da6b9f8b-899e-4ec5-a5c1-22e15f26c044",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "30580297-773e-4f25-990e-8eae19e46e29",
+              "name": "defaultChain",
+              "value": "ethereum",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9f2d096c-eb9f-4fd2-bec3-470110725a53",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __pairs = (obj) => Object.keys(obj).map((k) => [k, obj[k]]);\nconst __qs = (pairs) => pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');\nconst rawInput = $('Webhook').first().json || {};\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst address = String(input.address || '').trim();\nconst chain = String(input.chain || cfg.defaultChain || 'ethereum').trim().toLowerCase();\nconst supported = ['base', 'ethereum', 'polygon', 'arbitrum', 'optimism'];\nconst fail = (msg) => [{ json: { ok: false, error: msg } }];\nif (!/^0x[0-9a-fA-F]{40}$/.test(address)) return fail('Missing or invalid \"address\": send a 0x-prefixed 40-hex-character EVM address.');\nif (!supported.includes(chain)) return fail('Unsupported \"chain\": \"' + chain + '\". Supported chains: ' + supported.join(', ') + '.');\nconst url = 'https://chain-data-api.agentlogic.workers.dev/wallet-profile?' + __qs(__pairs({ address, chain }));\nreturn [{ json: { ok: true, url } }];",
+        "options": {}
+      },
+      "id": "23110949-658f-4109-9fc1-162167279f72",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b863ab45-1807-4bce-a139-919864d3a8ee",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "46dbe7d2-5109-4e6e-a649-49e3797cd2f9",
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "7f4a9dec-de97-4bae-82bf-4cec2c8668e7",
+      "name": "Call Wallet Profile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst data = $input.first().json || {};\nconst known = Array.isArray(data.tokenBalances) ? data.tokenBalances : [];\nconst tokenLines = known.length\n  ? known.map((t) => '- ' + (t.symbol || 'token') + ': ' + (t.balance != null ? String(t.balance) : 'unknown') + ' (' + (t.token || '') + ')').join('\\n')\n  : '- none of the well-known tokens checked hold a balance';\nconst act = data.activity || {};\nconst text = [\n  'AgentLogic \u2014 Wallet Profile',\n  'Address: ' + (data.address || 'unknown'),\n  'Chain: ' + (data.chain || 'unknown') + ' (chainId ' + (data.chainId != null ? data.chainId : 'unknown') + ')',\n  'Contract code at address: ' + (data.hasCode ? 'yes (contract)' : 'no (externally owned account)'),\n  'Native balance: ' + (data.balance != null ? String(data.balance) : 'unknown') + ' ' + (data.symbol || ''),\n  'Transaction count (nonce): ' + (data.transactionCount != null ? data.transactionCount : 'unknown'),\n  'Known token balances (' + (data.knownTokensChecked != null ? data.knownTokensChecked : known.length) + ' checked):',\n  tokenLines,\n  'Outgoing activity: ' + (act.hasOutgoingActivity ? 'yes' : 'none recorded') + (act.outgoingTransactionCount != null ? ' (' + act.outgoingTransactionCount + ' outgoing transactions)' : ''),\n].join('\\n');\nreturn [{ json: { ok: data.ok !== false, found: data.ok !== false, address: data.address || null, chain: data.chain || null, text } }];",
+        "options": {}
+      },
+      "id": "7c29751b-8a17-4f24-acf0-dfee44687ede",
+      "name": "Normalize Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "ca9cd503-cf5b-49b6-bfcb-59adc9e3b569",
+      "name": "Respond \u2014 Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: false, error: $input.first().json.error || 'invalid input' } }];",
+        "options": {}
+      },
+      "id": "82b6c23e-ba9e-4cff-b64a-fff13ba73fc7",
+      "name": "Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "34e21ca4-abb8-47eb-8bdc-41bf96b1eefa",
+      "name": "Respond \u2014 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Call Wallet Profile",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Wallet Profile": {
+      "main": [
+        [
+          {
+            "node": "Normalize Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Result": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
