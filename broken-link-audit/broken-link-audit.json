@@ -68,7 +68,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst body = input.body && typeof input.body === 'object' ? input.body : {};\nconst targetUrl = String(input.url || body.url || '').trim();\nif (!targetUrl) {\n  throw new Error('Webhook payload is missing the required \"url\" field, e.g. {\"url\": \"https://example.com\"}');\n}\nconst params = new URLSearchParams();\nparams.set('url', targetUrl);\nreturn [{ json: { ...input, targetUrl, linksQueryString: params.toString() } }];",
+        "jsCode": "const input = $input.first().json;\nconst body = input.body && typeof input.body === 'object' ? input.body : {};\nconst targetUrl = String(input.url || body.url || '').trim();\nif (!targetUrl) {\n  throw new Error('Webhook payload is missing the required \"url\" field, e.g. {\"url\": \"https://example.com\"}');\n}\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nparams.set('url', targetUrl);\nreturn [{ json: { ...input, targetUrl, linksQueryString: params.toString() } }];",
         "mode": "runOnceForAllItems"
       }
     },
