@@ -17,17 +17,17 @@ AgentLogic is a set of small APIs that AI agents and automation workflows can ca
 
 Per-call prices range from US$0.001 to US$0.10 depending on the route. Each template README below lists the exact per-run cost of its workflow.
 
-## n8n workflow templates (50)
+## n8n workflow templates (100)
 
-Fifty ready-to-import n8n workflows built on the APIs above, using core n8n nodes only (no custom or community packages). Categories: wallet and token watches, price and gas alerts, Bitcoin and Lightning reports, Ethereum-mainnet monitors, page change monitoring and digests, business verification, website flaw audits, and site intelligence snapshots. Ten are preconfigured for Ethereum mainnet.
+One hundred ready-to-import n8n workflows built on the APIs above, using core n8n nodes only (no custom or community packages). Categories: wallet and token watches, price and gas alerts, Bitcoin and Lightning reports, chain-preconfigured monitors, page change monitoring and digests, business verification, website flaw audits, and site intelligence snapshots. Templates 51-100 add full Polygon, Arbitrum, and Optimism packs (seven patterns each), more Ethereum and Base variants, one-shot webhook lookups for the remaining Chain Data routes, scheduled change monitors (mempool, sitemap, SEO, stack, mailcheck, AI visibility, broken links, flaw audit), and multi-API combos (vendor onboarding, site health scoreboard, full due diligence).
 
 - Repository: https://github.com/AgentLogicHQ/agentlogic-n8n-templates
-- Machine-readable manifest (all 50 templates with slug, description, trigger, per-run cost, APIs, routes, chains, and a direct raw URL for each workflow JSON): https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/templates.json
+- Machine-readable manifest (all 100 templates with slug, description, trigger, per-run cost, APIs, routes, chains, and a direct raw URL for each workflow JSON): https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/templates.json
 - Direct import: each workflow JSON is at https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/<slug>/<slug>.json — import it into n8n, put your API key in the "Config — EDIT ME" node (placeholder `al1_REPLACE_ME`), set your alert webhook, and activate.
 
 ## API key
 
-An API key covering Chain Data and Fetch + Extract will be offered at US$2/month once live. Until then, and as an alternative at any time, every route can be paid per call via x402 with no key and no account.
+An API key covering Chain Data and Fetch + Extract is offered at US$2/month (5,000 calls/month): https://buy.stripe.com/dRm8wObzz8E0bC614m2go02. As an alternative at any time, every route can be paid per call via x402 with no key and no account.
 
 ## Links
 
