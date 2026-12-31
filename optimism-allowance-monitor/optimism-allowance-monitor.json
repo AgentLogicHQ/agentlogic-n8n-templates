@@ -1,0 +1,279 @@
+{
+  "name": "Optimism Allowance Monitor \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Optimism Allowance Monitor \u2014 AgentLogic Chain Data\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, token, owner wallet, spender, alert webhook). The chain is pre-set to `optimism` (OP Mainnet, chainId 10).\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Activate the workflow. The **first run only stores a baseline** and sends no alert.\n4. Later runs alert on ANY allowance change: increase, decrease, revocation (drop to 0), or the unlimited-approval flag flipping (finite -> unlimited is called out as security-critical).\n\n**Cost:** US$0.001 per run (one /allowance call). At the default 6-hour cadence that is US$0.004 per day.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "e62d7bf1-0208-4332-a866-b3ee1166f339",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "d33fd029-5e22-4b64-addd-adf492bd81ee",
+      "name": "Schedule \u2014 Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "aaa46030-f707-416b-a9b3-8f43f7bdadf8",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "a0eb1078-becd-49a3-a2e0-3777c437877b",
+              "name": "tokenAddress",
+              "value": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+              "type": "string"
+            },
+            {
+              "id": "1b6831ba-8079-4d29-9417-5a09c7b1fbc2",
+              "name": "ownerAddress",
+              "value": "0xYOUR_WALLET_ADDRESS",
+              "type": "string"
+            },
+            {
+              "id": "ca9df005-dbd2-4068-832a-696602a3e4cd",
+              "name": "spenderAddress",
+              "value": "0xSPENDER_ADDRESS",
+              "type": "string"
+            },
+            {
+              "id": "33e03100-9485-4bb9-80e5-eca43266a71d",
+              "name": "chain",
+              "value": "optimism",
+              "type": "string"
+            },
+            {
+              "id": "e2add460-93f6-4ea4-8ce5-2107ec887b25",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "5847e3ca-1494-450e-be62-848c9893beec",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/allowance?token=' + $('Config \u2014 EDIT ME').first().json.tokenAddress + '&owner=' + $('Config \u2014 EDIT ME').first().json.ownerAddress + '&spender=' + $('Config \u2014 EDIT ME').first().json.spenderAddress + '&chain=' + ($('Config \u2014 EDIT ME').first().json.chain || 'optimism') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d6654cf0-995e-4518-a370-6dd955beb5c8",
+      "name": "Get Allowance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Compare & Build Alert\n// Reads the /allowance result and compares the raw allowance with the\n// snapshot stored in workflow static data on the previous run.\nconst config = $('Config \\u2014 EDIT ME').first().json;\nconst res = $('Get Allowance').first().json || {};\n\nconst current = {\n  allowanceRaw: res.allowanceRaw !== undefined && res.allowanceRaw !== null ? String(res.allowanceRaw) : null,\n  allowance: res.allowance !== undefined && res.allowance !== null ? String(res.allowance) : null,\n  unlimited: res.unlimited === true,\n  decimals: res.decimals !== undefined && res.decimals !== null ? res.decimals : null,\n};\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.ethAllowanceMonitor || null;\n\n// First run: store the baseline and send no alert.\nif (!prev) {\n  store.ethAllowanceMonitor = current;\n  return [{ json: { changesFound: false, alertText: '', token: config.tokenAddress, owner: config.ownerAddress, spender: config.spenderAddress, chain: config.chain || 'optimism', note: 'Baseline stored on first run; no alert sent.' } }];\n}\n\nconst changes = [];\n\n// allowanceRaw is an exact integer string. It is compared as a string\n// for equality and as a BigInt for direction, never as a JS float, so\n// huge approvals (up to max uint256) are handled exactly.\nif (current.allowanceRaw !== null && prev.allowanceRaw !== null && current.allowanceRaw !== prev.allowanceRaw) {\n  let direction = 'changed';\n  try {\n    const prevRaw = BigInt(prev.allowanceRaw);\n    const curRaw = BigInt(current.allowanceRaw);\n    if (curRaw === 0n) direction = 'REVOKED (dropped to 0)';\n    else if (prevRaw === 0n) direction = 'new approval granted (was 0)';\n    else if (curRaw > prevRaw) direction = 'increased';\n    else direction = 'decreased';\n  } catch (e) { direction = 'changed'; }\n  changes.push(\n    'ERC-20 allowance ' + direction + ': ' + prev.allowance + ' -> ' + current.allowance +\n    ' (raw ' + prev.allowanceRaw + ' -> ' + current.allowanceRaw + ') for token ' +\n    (res.token || config.tokenAddress) + ', owner ' + config.ownerAddress +\n    ', spender ' + config.spenderAddress + ' on ' + (res.chain || config.chain || 'optimism') + '.'\n  );\n}\n\nif (current.unlimited !== prev.unlimited) {\n  if (current.unlimited) {\n    changes.push(\n      'SECURITY-CRITICAL: unlimited-approval flag changed: ' + prev.unlimited + ' -> ' + current.unlimited +\n      ' (finite -> unlimited: the spender now holds an effectively unlimited approval for token ' +\n      (res.token || config.tokenAddress) + ', owner ' + config.ownerAddress +\n      ', spender ' + config.spenderAddress + ' on ' + (res.chain || config.chain || 'optimism') + ').'\n    );\n  } else {\n    changes.push(\n      'Unlimited-approval flag changed: ' + prev.unlimited + ' -> ' + current.unlimited +\n      ' (the approval is no longer flagged unlimited).'\n    );\n  }\n}\n\nstore.ethAllowanceMonitor = current;\n\nif (changes.length === 0) {\n  return [{ json: { changesFound: false, alertText: '', token: config.tokenAddress, owner: config.ownerAddress, spender: config.spenderAddress, chain: config.chain || 'optimism' } }];\n}\n\nconst alertText = 'Optimism Allowance Monitor alert for token ' + config.tokenAddress + ' (optimism):\\n- ' + changes.join('\\n- ');\nreturn [{ json: { changesFound: true, alertText: alertText, token: config.tokenAddress, owner: config.ownerAddress, spender: config.spenderAddress, chain: config.chain || 'optimism' } }];\n",
+        "options": {}
+      },
+      "id": "cbed5e44-e23b-47f1-9a1c-6386ee728ffd",
+      "name": "Compare & Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fe39f7ec-4d22-4d49-806d-50be446c331a",
+              "leftValue": "={{ $json.changesFound }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "1b302106-c638-455c-874f-05b0030107a8",
+      "name": "Changes Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4e7209d2-8c9f-434f-a9fe-0fe8d90ac6b2",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "59ed0e8a-2059-4355-b932-df4f1b8ecc92",
+      "name": "No Change",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every 6 Hours": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Allowance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Allowance": {
+      "main": [
+        [
+          {
+            "node": "Compare & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare & Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Changes Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Changes Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
