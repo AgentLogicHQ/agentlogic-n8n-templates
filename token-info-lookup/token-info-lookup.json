@@ -1,0 +1,233 @@
+{
+  "name": "Token Info Lookup",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Token Info Lookup\n\n**Setup**\n1. Open the **Config \u2014 EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `token-info-lookup`\n- Expected JSON payload:\n```json\n{\n  \"token\": \"0x0000000000000000000000000000000000000000\"\n}\n```\n`token` is required by both API endpoints. An optional `chain` field is sent only when non-empty (the API default is `base`).\n\n**Cost:** US$0.005 per lookup (US$0.002 /token-info + US$0.003 /token-price).",
+        "height": 460,
+        "width": 420,
+        "color": 4
+      },
+      "id": "b35e6864-4d71-4c8c-b097-ba3309585ac2",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "token-info-lookup",
+        "responseMode": "responseNode"
+      },
+      "id": "88b205ea-1429-4040-a2f1-544856b16191",
+      "name": "Webhook \u2014 Token Info Lookup",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        0
+      ],
+      "webhookId": "bdd9eae4-2976-4533-96a6-2692aba9821a"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3d64cc64-2a57-4a71-8ea5-2dc66bb89162",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "62e3f781-99e6-4307-99bb-a5c834063226",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        80,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('token', input.token || '');\nif (input.chain) params.set('chain', input.chain);\nreturn [{ json: { ...input, tokenQueryString: params.toString() } }];"
+      },
+      "id": "d31e45e6-466d-46f3-8134-2071016e5b91",
+      "name": "Build Token Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "=https://chain-data-api.agentlogic.workers.dev/token-info?{{ $json.tokenQueryString }}"
+      },
+      "id": "4e8b75de-4af8-4808-88be-fe25c5e82a9d",
+      "name": "GET /token-info",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/token-price?token=' + $('Build Token Query').first().json.token + '&chain=' + ($('Build Token Query').first().json.chain || 'base') }}"
+      },
+      "id": "f3825478-82a6-4796-9716-6d24c11a6faf",
+      "name": "GET /token-price",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const info = $('GET /token-info').first().json;\nconst price = $('GET /token-price').first().json;\nconst build = $('Build Token Query').first().json;\nreturn [{ json: {\n  token: info.token || build.token || null,\n  chain: info.chain || build.chain || 'base',\n  chainId: info.chainId ?? null,\n  name: info.name ?? null,\n  symbol: info.symbol ?? null,\n  decimals: info.decimals ?? null,\n  totalSupplyRaw: info.totalSupplyRaw ?? null,\n  totalSupply: info.totalSupply ?? null,\n  priceFound: price.found === true,\n  priceUsd: price.priceUsd ?? null,\n  priceSymbol: price.symbol ?? null,\n  pool: price.pool ?? null,\n  reserves: price.reserves ?? null,\n  depthQuoteUsd: price.depthQuoteUsd ?? null,\n  priceSource: price.source ?? null,\n  priceNote: price.note ?? null,\n  infoResponse: info,\n  priceResponse: price\n} }];"
+      },
+      "id": "bcfe17c1-5f0a-4633-8715-ab44e86e0b4f",
+      "name": "Format Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "96fa48b5-53f3-4404-9e1e-11248856bde3",
+      "name": "Respond \u2014 Lookup",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1280,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook \u2014 Token Info Lookup": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Build Token Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Token Query": {
+      "main": [
+        [
+          {
+            "node": "GET /token-info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /token-info": {
+      "main": [
+        [
+          {
+            "node": "GET /token-price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /token-price": {
+      "main": [
+        [
+          {
+            "node": "Format Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Result": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "triggerCount": 0
+}
