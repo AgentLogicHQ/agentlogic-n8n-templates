@@ -1,0 +1,267 @@
+{
+  "name": "Arbitrum Tx Watcher \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Arbitrum Tx Watcher \u2014 AgentLogic Chain Data\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, tx hash, alert webhook). `chain` is fixed to `arbitrum` (Arbitrum One, chainId 42161) in this template.\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Activate the workflow. It polls **/tx** with `chain=arbitrum` every 5 minutes and sends **one** alert when the transaction confirms, then goes quiet.\n4. After the alert, clear the tx hash in Config or deactivate the workflow (see README.md).\n\n**First run:** this is NOT a silent-baseline template. The first run simply does not alert until a confirmation exists \u2014 and if the transaction is already confirmed on the first poll, it alerts on that first poll.\n\n**Cost:** US$0.002 per poll while active (one /tx call). A transaction pending for an hour costs about US$0.024.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "989daf03-2661-53af-a632-c629eb177a71",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "dbc73cd6-2223-5ab0-b8ff-661a434851f8",
+      "name": "Schedule \u2014 Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "25d4b11d-f626-4d58-a8fc-231b1a01130a",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "012fde34-8307-4f49-b217-abb426b1295e",
+              "name": "txHash",
+              "value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+              "type": "string"
+            },
+            {
+              "id": "6e7cca96-ce8c-4489-a325-fbecf2690f52",
+              "name": "chain",
+              "value": "arbitrum",
+              "type": "string"
+            },
+            {
+              "id": "8d98f7df-f2c2-4b40-83c9-8e2ee4d1850d",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "7eab29e7-b861-5b84-8514-716e2b815a70",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/tx?hash=' + $('Config \u2014 EDIT ME').first().json.txHash + '&chain=' + ($('Config \u2014 EDIT ME').first().json.chain || 'arbitrum') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3b04ef76-ee84-5dfd-aae2-3dbef35f8494",
+      "name": "Get Transaction",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Check Confirmation & Build Alert\n// Reads the /tx result for Arbitrum One. \"Confirmed\" here means\n// the API reports the transaction as found with a receipt status\n// other than \"pending\" (the API returns status success/failed once a\n// receipt exists; it does not return a confirmation count). State\n// lives in workflow static data so the alert fires exactly once:\n// the `notified` flag is set when the alert is built, and every later\n// run exits quietly.\nconst config = $('Config \\u2014 EDIT ME').first().json;\nconst res = $('Get Transaction').first().json || {};\n\nconst found = res.found === true;\nconst status = res.status !== undefined && res.status !== null ? String(res.status) : null;\nconst confirmed = found && status !== null && status !== 'pending';\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.arbitrumTxWatcher || null;\n\nfunction buildAlert() {\n  return 'Transaction confirmed on Arbitrum One (arbitrum): ' + config.txHash +\n    '\\n- Status: ' + status +\n    (res.blockNumber !== undefined && res.blockNumber !== null ? '\\n- Block: ' + res.blockNumber : '') +\n    (res.gasUsed !== undefined && res.gasUsed !== null ? '\\n- Gas used: ' + res.gasUsed : '') +\n    '\\nThis watcher has now alerted once and will stay quiet. Clear the tx hash in Config or deactivate the workflow.';\n}\n\n// Already notified on an earlier run: exit quietly.\nif (prev && prev.notified) {\n  store.arbitrumTxWatcher = { notified: true, lastStatus: status, found: found };\n  return [{ json: { txHash: config.txHash, chain: 'arbitrum', found: found, status: status, blockNumber: res.blockNumber !== undefined && res.blockNumber !== null ? res.blockNumber : null, alertReady: false, alertText: '', note: 'Already notified for this tx; staying quiet. Clear txHash in Config or deactivate the workflow.' } }];\n}\n\n// Confirmed (on any run, including the first): alert exactly once.\nif (confirmed) {\n  store.arbitrumTxWatcher = { notified: true, lastStatus: status, found: found };\n  return [{ json: { txHash: config.txHash, chain: 'arbitrum', found: found, status: status, blockNumber: res.blockNumber !== undefined && res.blockNumber !== null ? res.blockNumber : null, alertReady: true, alertText: buildAlert(), note: prev ? 'Tx confirmed; alerting now.' : 'Tx already confirmed on first poll; alerting now (no silent baseline \\u2014 see README).' } }];\n}\n\n// Not found or still pending: store only the last-checked state and\n// exit quietly. This is not a silent baseline \\u2014 there is simply no\n// confirmation to alert on yet.\nstore.arbitrumTxWatcher = { notified: false, lastStatus: status, found: found };\nreturn [{ json: { txHash: config.txHash, chain: 'arbitrum', found: found, status: status, blockNumber: res.blockNumber !== undefined && res.blockNumber !== null ? res.blockNumber : null, alertReady: false, alertText: '', note: found ? 'Tx found but still pending; will keep polling.' : 'Tx not found yet (unknown hash or not yet broadcast); will keep polling.' } }];\n",
+        "options": {}
+      },
+      "id": "0006f52b-2c22-5385-a3c2-daa53a14b117",
+      "name": "Check Confirmation & Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3aa531fa-ed2e-43fa-9a0d-5b91dff5a87b",
+              "leftValue": "={{ $json.alertReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "1a6aedda-0dec-50d2-ab50-c950f017a8da",
+      "name": "Alert Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e98bd1b0-f62b-5971-ae30-7baca2d5675b",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "bcfacac4-2fe8-5612-9cba-71f8b8116d67",
+      "name": "Still Waiting",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Transaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Transaction": {
+      "main": [
+        [
+          {
+            "node": "Check Confirmation & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Confirmation & Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Ready?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Still Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
