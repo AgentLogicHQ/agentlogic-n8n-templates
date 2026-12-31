@@ -1,0 +1,317 @@
+{
+  "name": "AgentLogic — Site Content Archiver",
+  "nodes": [
+    {
+      "id": "d1111111-1111-4111-8111-111111111101",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "content": "## AgentLogic — Site Content Archiver\n\nOn a schedule, extract every page in Config and POST its full extracted text to your own archive endpoint, one POST per page, stamped with the run date.\n\n### Setup (5 minutes)\n1. Open **Config — EDIT ME** and replace every placeholder:\n   - `apiKey` — your own AgentLogic API key (it starts with the prefix shown in the placeholder). It goes in the `X-API-Key` header on the /extract calls, bypasses the x402 payment challenge, and counts against your key's monthly quota. The same key covers Chain Data and Fetch + Extract. Never share a real key in a shared/exported workflow.\n   - `urls` — page URLs, comma- or newline-separated. One `/extract` call and one archive POST per URL.\n   - `archiveEndpointUrl` — YOUR archive endpoint. It receives one POST per successfully extracted page.\n   - `archiveApiKey` — optional credential for your archive endpoint, sent as `Authorization: Bearer <value>`. Leave empty if your endpoint needs no auth.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n### Cost\nUS$0.005 per URL per run (`/extract`). 10 URLs = **US$0.05/run**. Your archive endpoint is your own service; AgentLogic charges nothing for the POST to it.\n\n### Honest notes\n- A page that fails to extract is NOT archived and does NOT fail the run: it leaves through the **Skip — Failed Extraction** branch, and the **Build Archive Payloads** output lists it with its error. The archive POST itself is also set to continue on error, so a failing archive endpoint cannot fail the run either (check that node's output to see failures).\n- The archive payload is the API's cleaned `contentText`, not raw HTML.\n- Core n8n nodes only. No custom or community packages.",
+        "height": 620,
+        "width": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111102",
+      "name": "Schedule Trigger — Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 3,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111103",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-a-api-key",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "cfg-a-urls",
+              "name": "urls",
+              "value": "https://example.com/, https://example.com/pricing",
+              "type": "string"
+            },
+            {
+              "id": "cfg-a-archive-endpoint",
+              "name": "archiveEndpointUrl",
+              "value": "https://REPLACE_ME/archive",
+              "type": "string"
+            },
+            {
+              "id": "cfg-a-archive-api-key",
+              "name": "archiveApiKey",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111104",
+      "name": "Split URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst urls = String(cfg.urls || '')\n  .split(/[\\n,]+/)\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (urls.length === 0) {\n  throw new Error('Config — EDIT ME: urls is empty. Add at least one page URL (comma- or newline-separated).');\n}\n\nconst archivedAt = new Date().toISOString();\nconst archiveDate = archivedAt.slice(0, 10);\n\nreturn urls.map((targetUrl) => ({\n  json: {\n    targetUrl,\n    archivedAt,\n    archiveDate,\n    apiKey: cfg.apiKey,\n    archiveEndpointUrl: cfg.archiveEndpointUrl,\n    archiveApiKey: cfg.archiveApiKey || '',\n  },\n}));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111105",
+      "name": "Extract Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://fetch-extract-api.agentlogic.workers.dev/extract",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json.targetUrl }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111106",
+      "name": "Build Archive Payloads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config — EDIT ME').first().json;\n\n// Pair each /extract response with its source URL by item order: a\n// failed extraction may return no URL fields at all, the split list\n// always has them.\nlet splitItems = [];\ntry {\n  splitItems = $('Split URLs').all().map((i) => i.json || {});\n} catch (e) {\n  splitItems = [];\n}\nconst results = $input.all();\n\nconst out = [];\nresults.forEach((item, idx) => {\n  const d = item.json || {};\n  const meta = splitItems[idx] || {};\n  const targetUrl = meta.targetUrl || d.finalUrl || d.url || 'unknown URL';\n  const archiveDate = meta.archiveDate || null;\n  const archivedAt = meta.archivedAt || null;\n  const archiveEndpointUrl = meta.archiveEndpointUrl || cfg.archiveEndpointUrl || '';\n  const archiveApiKey = meta.archiveApiKey || cfg.archiveApiKey || '';\n  const failed = d.ok === false || (d.error !== undefined && d.error !== null) ||\n    typeof d.contentText !== 'string' || d.contentText.trim().length === 0;\n\n  if (failed) {\n    out.push({ json: {\n      shouldArchive: false,\n      targetUrl,\n      archiveDate,\n      archivedAt,\n      archiveEndpointUrl,\n      archiveApiKey,\n      failure: {\n        url: targetUrl,\n        error: typeof d.error === 'string' ? d.error : 'extraction failed or returned no text',\n      },\n    } });\n    return;\n  }\n\n  out.push({ json: {\n    shouldArchive: true,\n    targetUrl,\n    archiveDate,\n    archivedAt,\n    archiveEndpointUrl,\n    archiveApiKey,\n    payload: {\n      url: d.url || targetUrl,\n      finalUrl: d.finalUrl !== undefined ? d.finalUrl : null,\n      title: d.title !== undefined ? d.title : null,\n      httpStatus: d.httpStatus !== undefined ? d.httpStatus : null,\n      wordCount: d.wordCount !== undefined ? d.wordCount : null,\n      contentText: d.contentText,\n      archivedAt,\n      archiveDate,\n    },\n  } });\n});\n\nreturn out;",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111107",
+      "name": "Extraction OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d7-cond-1",
+              "leftValue": "={{ $json.shouldArchive }}",
+              "operator": {
+                "operation": "true",
+                "type": "boolean",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111108",
+      "name": "Archive Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.archiveEndpointUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $json.archiveApiKey ? 'Bearer ' + $json.archiveApiKey : '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d1111111-1111-4111-8111-111111111109",
+      "name": "Skip — Failed Extraction",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1780,
+        420
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Trigger — Daily": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Split URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split URLs": {
+      "main": [
+        [
+          {
+            "node": "Extract Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Page": {
+      "main": [
+        [
+          {
+            "node": "Build Archive Payloads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Archive Payloads": {
+      "main": [
+        [
+          {
+            "node": "Extraction OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraction OK?": {
+      "main": [
+        [
+          {
+            "node": "Archive Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip — Failed Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
