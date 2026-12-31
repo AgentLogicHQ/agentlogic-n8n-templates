@@ -1,0 +1,302 @@
+{
+  "connections": {
+    "Webhook — Settlement Receipt Check": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Receipt Query",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build Receipt Query": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /settlement-receipt",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /settlement-receipt": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Interpret Receipt",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Interpret Receipt": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Confirmed?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Confirmed?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Not Confirmed Output",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Confirmed Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Confirmed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Not Confirmed Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Not Confirmed",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "name": "Settlement Receipt Verifier",
+  "nodes": [
+    {
+      "id": "9ae4baa1-ef5e-5ed6-badc-4299874199c6",
+      "name": "Sticky Note — Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Settlement Receipt Verifier\n\n**Setup**\n1. Open the **Config — EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `settlement-receipt-check`\n- Expected JSON payload (tx key):\n```json\n{\n  \"tx\": \"0x<64 hex chars>\"\n}\n```\nSupply exactly one lookup key: `tx`, OR `authorizer` + `nonce` together. Optional corroboration: `payTo`, `amount` (raw units, integer string), `chain` (default base), and `fromBlock` / `toBlock` for the authorizer + nonce search window. A bare request hash is NOT an accepted key; the API rejects it.\n\n**Confirmed means:** the API returned `settled: true` with `outcome: \"settled\"` and a non-null `proof`. Other outcomes where `settled` is true (corroboration mismatch, proof outside the search window) return `proof: null` and route to the not-confirmed branch.\n\n**Cost:** US$0.005 per /settlement-receipt call.",
+        "height": 520,
+        "width": 420
+      },
+      "position": [
+        -640,
+        -120
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "231ab743-bb70-50b0-8a1c-334a72298ca4",
+      "name": "Webhook — Settlement Receipt Check",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "settlement-receipt-check",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "7ae93bc6-34db-518b-94bb-4e31208c6995"
+    },
+    {
+      "id": "b3111f19-3de4-5e0e-87af-c27ffe519996",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e0d889b9-f39d-5e39-ad14-15d82bc8a064",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "77c7219e-b360-5e65-b74a-90d2bb56ce98",
+      "name": "Build Receipt Query",
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nif (input.tx) params.set('tx', String(input.tx));\nif (input.authorizer) params.set('authorizer', String(input.authorizer));\nif (input.nonce) params.set('nonce', String(input.nonce));\nif (input.payTo) params.set('payTo', String(input.payTo));\nif (input.amount !== undefined && input.amount !== null && input.amount !== '') params.set('amount', String(input.amount));\nif (input.chain) params.set('chain', String(input.chain));\nif (input.fromBlock !== undefined && input.fromBlock !== null && input.fromBlock !== '') params.set('fromBlock', String(input.fromBlock));\nif (input.toBlock !== undefined && input.toBlock !== null && input.toBlock !== '') params.set('toBlock', String(input.toBlock));\nreturn [{ json: { ...input, receiptQueryString: params.toString() } }];"
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "7d20c7e7-6baa-5544-8ef1-4c94e0689e5b",
+      "name": "GET /settlement-receipt",
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "=https://chain-data-api.agentlogic.workers.dev/settlement-receipt?{{ $json.receiptQueryString }}"
+      },
+      "position": [
+        560,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "e480c384-09bd-512f-b8c4-093d40d92ddf",
+      "name": "Interpret Receipt",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst confirmed = r.settled === true && r.outcome === 'settled';\nconst reasonsByOutcome = {\n  not_found: 'The transaction was not found on-chain (outcome: not_found).',\n  not_settled: 'The authorization state is unconsumed: this payment has not settled (outcome: not_settled).',\n  pending: 'The transaction was found but has no receipt yet (outcome: pending).',\n  failed: 'The transaction receipt status is failed (outcome: failed).',\n  indeterminate: 'A required read failed, so settlement could not be determined (outcome: indeterminate).',\n  unsupported: 'The requested chain is not one the API reads (outcome: unsupported).',\n  tx_success_no_transfer_with_authorization: 'The transaction succeeded but carried no USDC settlement proof (no TransferWithAuthorization event and no AuthorizationUsed + Transfer pair).',\n  settled_transfer_found_corroboration_mismatch: 'A settlement transfer was found, but it did not match the expected payTo / amount supplied, and the API returns proof: null for this outcome.',\n  settled_state_consumed_proof_mismatch: 'The authorization is consumed and a proof event was found, but it did not match the expected payTo / amount supplied, and the API returns proof: null for this outcome.',\n  settled_state_consumed_proof_outside_search_window: 'The authorization state is consumed (the payment settled at the state level), but the proof event sits outside the searched block window, so the API provides no tx hash for this outcome.'\n};\nlet reason = reasonsByOutcome[r.outcome] || ('The API outcome is \"' + (r.outcome || 'unknown') + '\", not \"settled\".');\nif (r.reason) reason = r.reason;\nif (r.error) reason = reason + ' Read error: ' + r.error;\nreturn [{ json: { decision: confirmed ? 'confirmed' : 'not_confirmed', status: confirmed ? 'confirmed' : 'not_confirmed', confirmed, outcome: r.outcome || null, settled: r.settled === true, settledStateConsumed: r.settled_state_consumed ?? null, lookupKey: r.lookup_key || null, chain: r.chain ?? null, chainId: r.chain_id ?? null, proof: r.proof || null, corroboration: r.corroboration || null, authorizationState: r.authorization_state || null, searchWindow: r.search_window || null, reason, receiptResponse: r } }];"
+      },
+      "position": [
+        800,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "eeb69944-b42e-501a-8093-c2457ae0bf53",
+      "name": "Confirmed?",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "ada74f1b-4ae8-587f-8896-9d0f1b1ea2d6",
+              "leftValue": "={{ $json.decision }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "confirmed"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "position": [
+        1040,
+        0
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2
+    },
+    {
+      "id": "e5145c9f-4e48-57de-8ec7-5451bae3c36e",
+      "name": "Confirmed Output",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst proof = r.proof || {};\nreturn [{ json: { status: 'confirmed', outcome: r.outcome, lookupKey: r.lookupKey, chain: r.chain, chainId: r.chainId, txHash: proof.tx_hash ?? null, blockNumber: proof.block_number ?? null, logIndex: proof.log_index ?? null, payer: proof.from ?? null, recipient: proof.to ?? null, amountRaw: proof.amount_raw ?? null, nonce: proof.nonce ?? null, corroboration: r.corroboration } }];"
+      },
+      "position": [
+        1280,
+        -120
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "8609ae01-fe8a-5943-be80-3ca0f971e632",
+      "name": "Not Confirmed Output",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { status: 'not_confirmed', found: false, outcome: r.outcome, lookupKey: r.lookupKey, chain: r.chain, chainId: r.chainId, settled: r.settled, settledStateConsumed: r.settledStateConsumed, proof: null, reason: r.reason, authorizationState: r.authorizationState, searchWindow: r.searchWindow, corroboration: r.corroboration } }];"
+      },
+      "position": [
+        1280,
+        140
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "40f5a976-b062-5e68-93be-e4211868b778",
+      "name": "Respond — Confirmed",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1520,
+        -120
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    },
+    {
+      "id": "06132fe6-8243-5a45-92a7-19a1e0018d0d",
+      "name": "Respond — Not Confirmed",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1520,
+        140
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0
+}
