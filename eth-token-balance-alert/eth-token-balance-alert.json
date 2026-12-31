@@ -1,0 +1,279 @@
+{
+  "name": "ETH Token Balance Alert — AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## ETH Token Balance Alert — AgentLogic Chain Data\n\n**Setup**\n1. Open **Config — EDIT ME** and fill in every field (your own AgentLogic API key, wallet, token, threshold amount, alert webhook). The chain is pre-set to `ethereum` (Ethereum mainnet, chainId 1); the token ships as the mainnet USDC contract as an example.\n2. Leave the API key as the Config value only — no credentials are stored in this workflow.\n3. Activate the workflow. The **first run only stores a baseline** (including which side of the threshold the balance starts on) and sends no alert.\n4. Later runs alert only when the balance CROSSES the threshold in either direction (below -> above, or above -> below), not on every run while it stays on one side.\n\n**Cost:** US$0.002 per run (one /token-balance call), US$0.048 per day hourly.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "7cc668ea-8a28-43fc-b6a8-575dc4fa6da8",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "cfc845bd-cb4f-472f-b471-f7d4c6c1cb09",
+      "name": "Schedule — Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00d05bdf-33b6-4dc0-bca5-84a27ce1b9ec",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "e4a70bb2-0a34-4bf8-86a7-52202c94da17",
+              "name": "walletAddress",
+              "value": "0xYOUR_WALLET_ADDRESS",
+              "type": "string"
+            },
+            {
+              "id": "58710f08-01e9-4d58-a18d-99f43e095b60",
+              "name": "tokenAddress",
+              "value": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "type": "string"
+            },
+            {
+              "id": "a1b16234-aaba-47b4-a98c-5dd51cdec25e",
+              "name": "chain",
+              "value": "ethereum",
+              "type": "string"
+            },
+            {
+              "id": "4413c7bc-64a1-43b8-94fc-9daebafb9acd",
+              "name": "thresholdAmount",
+              "value": 1000,
+              "type": "number"
+            },
+            {
+              "id": "081851ed-fd3b-42b3-9b0e-7ad31ea282ab",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "f5655309-4bdf-4533-a897-1400cbbc0a43",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/token-balance?address=' + $('Config — EDIT ME').first().json.walletAddress + '&token=' + $('Config — EDIT ME').first().json.tokenAddress + '&chain=' + ($('Config — EDIT ME').first().json.chain || 'ethereum') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c50b3faa-48fa-4150-921a-0c73f4d9b2b6",
+      "name": "Get Token Balance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Compare & Build Alert\n// Reads the /token-balance result, works out which side of the\n// configured threshold the balance is on, and alerts only when the\n// side changes versus the snapshot in workflow static data.\n//\n// Precision: the side is decided by comparing the exact raw integer\n// balance (balanceRaw) against the threshold scaled by the token's\n// decimals, using BigInt. The decimals-applied balance string is kept\n// for display only, so no float rounding can flip a crossing.\nconst config = $('Config \\u2014 EDIT ME').first().json;\nconst res = $('Get Token Balance').first().json || {};\nconst threshold = Number(config.thresholdAmount);\n\nfunction thresholdToRaw(thresholdValue, decimals) {\n  // Convert a whole-token threshold (e.g. 1000 or 1000.5) into the\n  // token's smallest unit as a BigInt, exactly.\n  const s = String(thresholdValue);\n  const neg = s.startsWith('-');\n  const t = neg ? s.slice(1) : s;\n  const parts = t.split('.');\n  const whole = parts[0] === '' ? '0' : parts[0];\n  let frac = parts.length > 1 ? parts[1] : '';\n  if (frac.length > decimals) frac = frac.slice(0, decimals);\n  frac = frac.padEnd(decimals, '0');\n  const raw = BigInt(whole + frac);\n  return neg ? -raw : raw;\n}\n\nlet side = null;\ntry {\n  if (res.balanceRaw !== undefined && res.balanceRaw !== null &&\n      res.decimals !== undefined && res.decimals !== null &&\n      Number.isFinite(threshold)) {\n    const raw = BigInt(String(res.balanceRaw));\n    const thresholdRaw = thresholdToRaw(threshold, Number(res.decimals));\n    side = raw > thresholdRaw ? 'above' : (raw < thresholdRaw ? 'below' : 'at');\n  }\n} catch (e) { side = null; }\n\nif (side === null) {\n  // Fallback only if the raw fields are unusable: compare the\n  // decimals-applied balance as a JS number (documented in README).\n  const b = res.balance !== undefined && res.balance !== null ? Number(res.balance) : null;\n  if (b !== null && Number.isFinite(b) && Number.isFinite(threshold)) {\n    side = b > threshold ? 'above' : (b < threshold ? 'below' : 'at');\n  }\n}\n\nconst current = {\n  balance: res.balance !== undefined && res.balance !== null ? String(res.balance) : null,\n  balanceRaw: res.balanceRaw !== undefined && res.balanceRaw !== null ? String(res.balanceRaw) : null,\n  side: side,\n};\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.ethTokenBalanceAlert || null;\n\n// First run: store the baseline (including the starting side) and\n// send no alert.\nif (!prev) {\n  store.ethTokenBalanceAlert = current;\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress, token: config.tokenAddress, chain: config.chain || 'ethereum', note: 'Baseline stored on first run; no alert sent.' } }];\n}\n\nconst changes = [];\n\nif (current.side !== null && prev.side !== null && current.side !== prev.side) {\n  const up = (prev.side === 'below' && (current.side === 'at' || current.side === 'above')) ||\n             (prev.side === 'at' && current.side === 'above');\n  changes.push(\n    'Token balance crossed ' + (up ? 'UP' : 'DOWN') + ' through the threshold of ' + threshold +\n    ': was ' + prev.side + ' it (' + prev.balance + '), now ' + current.side + ' it (' + current.balance + ')' +\n    ' for wallet ' + config.walletAddress + ', token ' + (res.token || config.tokenAddress) +\n    ' on ' + (res.chain || config.chain || 'ethereum') + '.'\n  );\n}\n\nstore.ethTokenBalanceAlert = current;\n\nif (changes.length === 0) {\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress, token: config.tokenAddress, chain: config.chain || 'ethereum' } }];\n}\n\nconst alertText = 'ETH Token Balance Alert for ' + config.walletAddress + ' (ethereum):\\n- ' + changes.join('\\n- ');\nreturn [{ json: { changesFound: true, alertText: alertText, walletAddress: config.walletAddress, token: config.tokenAddress, chain: config.chain || 'ethereum' } }];\n",
+        "options": {}
+      },
+      "id": "55d939bf-2fc0-480c-b7f7-fa4e95db443f",
+      "name": "Compare & Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3941821e-68cf-40bf-b318-7482558214e5",
+              "leftValue": "={{ $json.changesFound }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "510201ca-7d08-4be4-ba1d-d54578081b33",
+      "name": "Changes Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config — EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5efa9c5b-c89b-41fc-a15b-cf6688d02905",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "41f10dd2-733f-46e9-a362-f332ce7c2ea8",
+      "name": "No Change",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule — Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Token Balance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Balance": {
+      "main": [
+        [
+          {
+            "node": "Compare & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare & Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Changes Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Changes Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
