@@ -1,0 +1,197 @@
+{
+  "name": "Monthly Cost Basis Report \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Monthly Cost Basis Report \u2014 AgentLogic Chain Data\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, your Bitcoin address, alert webhook).\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Set the exact day/time in the **Schedule \u2014 Monthly** node (it ships as a cron expression for day 1 at 09:00).\n4. Activate the workflow. Every run **always sends** its report \u2014 this is a report, not a change alert, so there is no baseline and no silent first run.\n\n**Price warning: GET /cost-basis costs US$0.10 per call** \u2014 the premium route on this API. At the monthly cadence that is US$0.10/month. Do not raise the frequency without doing that math first.\n\nSee README.md for field-by-field setup, webhook help, and costs.",
+        "height": 380,
+        "width": 520,
+        "color": 4
+      },
+      "id": "77bf453d-9bfd-45f5-bcaf-a26b77d5143d",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 1 * *"
+            }
+          ]
+        }
+      },
+      "id": "e8bf6d37-a46a-4540-9322-59fe747030f5",
+      "name": "Schedule \u2014 Monthly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fb7fb734-f722-42ad-b282-5f65e980dcc4",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "0d20dc1c-5588-4ec0-87ed-5d155f55e92c",
+              "name": "walletAddress",
+              "value": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+              "type": "string"
+            },
+            {
+              "id": "f87265b7-3a57-4334-b3ee-044531d9ecd7",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "112c7fca-ec0c-42e3-8823-c6bfbb2d3a6b",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/cost-basis?address=' + $('Config \u2014 EDIT ME').first().json.walletAddress }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8a2cc445-d15e-4163-9852-5513ede1f980",
+      "name": "Get Cost Basis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Format Monthly Report\n// GET /cost-basis returns a Bitcoin UTXO cost-basis report: address totals\n// plus one entry per current UTXO. There are no realized gains in the\n// response (nothing has been sold in this view \u2014 P&L is unrealized only)\n// and no per-token breakdown (this is a Bitcoin-only report), so the\n// summary below uses exactly the fields the API returns.\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst d = $input.first().json || {};\nconst totals = d.totals || {};\nconst utxos = Array.isArray(d.utxos) ? d.utxos : [];\n\nfunction usd(v) {\n  return v === null || v === undefined ? 'n/a' : '$' + v;\n}\nfunction pct(v) {\n  return v === null || v === undefined ? 'n/a' : v + '%';\n}\n\nconst lines = [];\nlines.push('Monthly Cost Basis Report \u2014 ' + (d.address || config.walletAddress));\nlines.push('Network: ' + (d.network || 'bitcoin') + '  Currency: ' + (d.currency || 'USD'));\nlines.push('Current BTC price: ' + usd(d.currentPriceUsd) + (d.priceSource ? ' (' + d.priceSource + ')' : ''));\nlines.push('');\nlines.push('Totals');\nlines.push('- Total held: ' + (totals.totalAmount !== undefined ? totals.totalAmount : 'n/a') + ' BTC in ' + (totals.utxoCount !== undefined ? totals.utxoCount : (d.utxoCount !== undefined ? d.utxoCount : 'n/a')) + ' UTXO(s)');\nlines.push('- Total cost basis: ' + usd(totals.totalBasisUsd));\nlines.push('- Total current value: ' + usd(totals.totalCurrentValueUsd));\nlines.push('- Total unrealized P&L: ' + usd(totals.totalUnrealizedPnlUsd) + ' (' + pct(totals.totalUnrealizedPnlPct) + ')');\nlines.push('- Priced UTXOs: ' + (totals.pricedUtxoCount !== undefined ? totals.pricedUtxoCount : 'n/a') + '  Unpriced: ' + (totals.unpricedUtxoCount !== undefined ? totals.unpricedUtxoCount : 'n/a'));\nlines.push('- Provenance broken (receipt-price fallback): ' + (totals.provenanceBrokenCount !== undefined ? totals.provenanceBrokenCount : 'n/a'));\nlines.push('- Holding period: ' + (totals.longTermCount !== undefined ? totals.longTermCount : 'n/a') + ' long-term, ' + (totals.shortTermCount !== undefined ? totals.shortTermCount : 'n/a') + ' short-term');\nlines.push('');\nlines.push('Per-UTXO breakdown');\nif (utxos.length === 0) {\n  lines.push('- No UTXOs: this address currently holds nothing, so every total is zero.');\n}\nfor (const u of utxos) {\n  lines.push(\n    '- ' + (u.amount !== undefined ? u.amount : '?') + ' BTC' +\n    ' | basis ' + usd(u.basisTotalUsd) + (u.basisPriceUsd ? ' @ ' + usd(u.basisPriceUsd) + '/BTC' : '') +\n    ' | now ' + usd(u.currentValueUsd) +\n    ' | unrealized P&L ' + usd(u.unrealizedPnlUsd) + ' (' + pct(u.unrealizedPnlPct) + ')' +\n    ' | ' + (u.holdingPeriod || 'holding period n/a') + (u.ageDays !== null && u.ageDays !== undefined ? ', ' + u.ageDays + ' days' : '') +\n    ' | method: ' + (u.basisMethod || 'unknown') +\n    (u.provenanceBroken ? ' | PROVENANCE BROKEN' : '') +\n    ' | ' + (u.txid || '') + ':' + (u.vout !== undefined ? u.vout : '')\n  );\n  if (u.provenanceNote) lines.push('  Note: ' + u.provenanceNote);\n}\nlines.push('');\nlines.push('Method: ' + (d.method || 'see API response'));\nlines.push('Estimates only, from on-chain receipt values and daily market prices. This report is NOT tax advice.');\n\nreturn [{ json: { alertText: lines.join('\\n'), walletAddress: config.walletAddress, reportMonth: new Date().toISOString().slice(0, 7) } }];\n",
+        "options": {}
+      },
+      "id": "8e3c12a5-b603-457d-b66d-edd62fd80671",
+      "name": "Format Monthly Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e0d24f7d-81dd-48c2-8473-b45aea3b66e5",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Monthly": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Cost Basis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Cost Basis": {
+      "main": [
+        [
+          {
+            "node": "Format Monthly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Monthly Report": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
