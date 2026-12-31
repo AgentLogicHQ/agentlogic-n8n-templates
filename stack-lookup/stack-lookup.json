@@ -72,7 +72,7 @@
           ]
         },
         "method": "GET",
-        "url": "=https://site-intel-api.agentlogic.workers.dev/stack?url={{ encodeURIComponent($('Config — EDIT ME').first().json.url || '') }}",
+        "url": "=https://site-intel-api.agentlogic.workers.dev/stack?url={{ encodeURIComponent(($('Config — EDIT ME').first().json.body || {}).url || '') }}",
         "options": {
           "timeout": 30000
         }
