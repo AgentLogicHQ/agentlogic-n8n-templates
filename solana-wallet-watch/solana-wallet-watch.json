@@ -1,0 +1,387 @@
+{
+  "name": "Solana Wallet Watch \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Solana Wallet Watch \u2014 AgentLogic Chain Data\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, Solana wallet address, balance-change threshold, alert webhook, optional known signatures).\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Activate the workflow. The **first run only stores a baseline** and sends no alert.\n4. Later runs alert when the SOL balance moves by more than the threshold %, or a known signature's transaction status changes. Note: /sol-tx looks up one transaction by signature only \u2014 the API cannot list a wallet's recent transactions, so only signatures listed in Config are checked.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "a7d3e8f6-17b4-4b94-b470-c457aa7e5ce1",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "b7d8c380-9063-4065-bab2-0a3296488b72",
+      "name": "Schedule \u2014 Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2b6c03f0-90b9-4d22-a3ff-0f68d0dec50c",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "f7e50bc7-568b-437e-b0ec-c6e1911e4ea9",
+              "name": "walletAddress",
+              "value": "11111111111111111111111111111111",
+              "type": "string"
+            },
+            {
+              "id": "51adea95-155e-4f49-9cce-5e6302ee3e73",
+              "name": "balanceChangeThresholdPct",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "a267593b-c446-4a03-b8ba-ed7106e5f34c",
+              "name": "knownSignatures",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "82e9ccfd-5e73-454c-94c3-5d52fe487000",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "8d043716-8f58-42b7-a82e-77ab0f11eb1d",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/sol-balance?address=' + $('Config \u2014 EDIT ME').first().json.walletAddress }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a7171e4e-a464-4d93-8072-a748b280d637",
+      "name": "Get SOL Balance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Split Signatures\n// Config.knownSignatures is a comma-separated list of Solana transaction\n// signatures to also check each run (may be empty). The Chain Data API's\n// /sol-tx route looks up ONE transaction by signature only; the API has\n// no route that lists recent transactions for an address, so signatures\n// can only be checked when they are known in advance and listed here.\n// One output item per signature, so the /sol-tx HTTP node runs once per\n// signature. With no signatures configured, a single placeholder item\n// with an empty signature is emitted and the /sol-tx call is skipped.\nconst config = $('Config \u2014 EDIT ME').first().json;\nlet sigs = config.knownSignatures;\nif (Array.isArray(sigs)) sigs = sigs.join(',');\nsigs = String(sigs || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\nif (sigs.length === 0) return [{ json: { signature: '', hasSignatures: false } }];\nreturn sigs.map((signature) => ({ json: { signature, hasSignatures: true } }));\n",
+        "options": {}
+      },
+      "id": "7dfdf2aa-6ee8-4191-a523-3b8a1293a885",
+      "name": "Split Signatures",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "deb3064e-3eed-4dbf-bc6f-edc384c2ae41",
+              "leftValue": "={{ $json.signature }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "20afd8f2-7558-41e4-984e-674ad8ca971f",
+      "name": "Has Signatures?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/sol-tx?signature=' + $json.signature }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d9a034ed-55fd-455b-93fe-5d7920424e61",
+      "name": "Get SOL Tx",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Compare & Build Alert\n// Compares this run's SOL balance with the snapshot stored in workflow\n// static data, and (when knownSignatures are configured) compares each\n// known signature's /sol-tx status with the stored snapshot.\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst thresholdPct = Number(config.balanceChangeThresholdPct ?? 1);\n\nconst bal = $('Get SOL Balance').first().json || {};\nconst balance = bal.balance !== undefined && bal.balance !== null ? Number(bal.balance) : null;\nconst lamports = bal.lamports !== undefined ? bal.lamports : null;\n\n// Optional per-signature statuses: the Get SOL Tx node may not have run\n// at all (no signatures configured), so tolerate its absence.\nlet txStatuses = [];\ntry {\n  for (const item of $('Get SOL Tx').all()) {\n    const j = item.json || {};\n    if (!j.signature) continue;\n    txStatuses.push({\n      signature: j.signature,\n      found: j.found !== undefined ? j.found : null,\n      status: j.status !== undefined ? j.status : null,\n      slot: j.slot !== undefined ? j.slot : null,\n      fee: j.fee !== undefined ? j.fee : null,\n      blockTimeIso: j.blockTimeIso !== undefined ? j.blockTimeIso : null,\n      error: j.error !== undefined ? j.error : null,\n    });\n  }\n} catch (e) { txStatuses = []; }\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.solanaWalletWatch || null;\n\nconst snapshot = { balance, lamports, txStatuses };\n\n// First run: store the baseline and send no alert.\nif (!prev) {\n  store.solanaWalletWatch = snapshot;\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress, note: 'Baseline stored on first run; no alert sent.' } }];\n}\n\nconst changes = [];\n\nfunction pctChange(oldVal, newVal) {\n  if (oldVal === null || oldVal === undefined || newVal === null || newVal === undefined) return null;\n  if (Number(oldVal) === 0) return Number(newVal) === 0 ? 0 : Infinity;\n  return Math.abs((Number(newVal) - Number(oldVal)) / Number(oldVal)) * 100;\n}\n\nconst balPct = pctChange(prev.balance, balance);\nif (balPct !== null && balPct > thresholdPct) {\n  changes.push(\n    'SOL balance changed by ' + (balPct === Infinity ? 'from zero' : balPct.toFixed(2) + '%') +\n    ': ' + prev.balance + ' -> ' + balance + ' SOL.'\n  );\n}\n\nconst prevBySig = {};\nfor (const t of prev.txStatuses || []) prevBySig[t.signature] = t;\nfor (const t of txStatuses) {\n  const p = prevBySig[t.signature];\n  if (!p) continue; // signature newly added to Config: baseline it silently this run\n  if (p.found !== t.found || p.status !== t.status) {\n    changes.push(\n      'Known transaction ' + t.signature + ' changed: ' +\n      (p.found ? p.status : 'not found') + ' -> ' + (t.found ? t.status : 'not found') +\n      (t.slot !== null ? ' (slot ' + t.slot + ')' : '') + '.'\n    );\n  }\n}\n\nstore.solanaWalletWatch = snapshot;\n\nif (changes.length === 0) {\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress } }];\n}\n\nlet alertText = 'Solana Wallet Watch alert for ' + config.walletAddress + ':\\n- ' + changes.join('\\n- ');\nif (txStatuses.length > 0) {\n  alertText += '\\nKnown transaction statuses this run:';\n  for (const t of txStatuses) {\n    alertText += '\\n- ' + t.signature + ': ' + (t.found ? t.status : 'not found') +\n      (t.slot !== null ? ', slot ' + t.slot : '') +\n      (t.fee !== null ? ', fee ' + t.fee + ' SOL' : '');\n  }\n}\nreturn [{ json: { changesFound: true, alertText, walletAddress: config.walletAddress } }];\n",
+        "options": {}
+      },
+      "id": "4882cc99-8f32-4a64-980d-d868416a5aee",
+      "name": "Compare & Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "06646e10-879b-48b1-a561-ebba7cf4c6a3",
+              "leftValue": "={{ $json.changesFound }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "54ae6e7f-1729-4513-af46-8d46498fbaf6",
+      "name": "Changes Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "051279f6-b698-495e-9eb0-7d1a29a1f7a0",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "94344f12-489e-4c75-a2ea-f10674d4bb10",
+      "name": "No Change",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get SOL Balance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get SOL Balance": {
+      "main": [
+        [
+          {
+            "node": "Split Signatures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Signatures": {
+      "main": [
+        [
+          {
+            "node": "Has Signatures?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Signatures?": {
+      "main": [
+        [
+          {
+            "node": "Get SOL Tx",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compare & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get SOL Tx": {
+      "main": [
+        [
+          {
+            "node": "Compare & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare & Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Changes Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Changes Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
