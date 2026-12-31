@@ -1,0 +1,302 @@
+{
+  "name": "Bitcoin Fee Alert \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Bitcoin Fee Alert \u2014 AgentLogic Chain Data\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, fee threshold in sat/vB, optional mempool-clear threshold, alert webhook).\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Activate the workflow. An alert is sent when the recommended fee (halfHourFee) is at or below the threshold, and, if set, the mempool has cleared to the transaction count you chose.\n4. This workflow is stateless: there is no baseline, and the first run can already alert.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "f867782a-dd0f-46e4-8d76-72c2f1869506",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "ee3a1a2d-cbe0-4dea-8752-f924597e4d52",
+      "name": "Schedule \u2014 Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "85ee7fad-b00d-4020-bef1-ace2b9ae2105",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "b450a804-8737-403c-a6b1-44686bad9418",
+              "name": "feeThresholdSatVb",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "0b9d50c6-334d-4932-beda-a3f96b3cba49",
+              "name": "mempoolClearThreshold",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "6e970ae8-19cb-485b-84d0-08f2a3605960",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "ccb97100-ab75-4ab4-9028-789edd0c8d3b",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/btc-fees' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "011b4fc8-edfe-4e99-9286-c0fffb1df661",
+      "name": "Get BTC Fees",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/btc-mempool' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "693df4dd-4e2a-494b-9eb6-b4f21dc498ee",
+      "name": "Get BTC Mempool",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Evaluate Fees\n// /btc-fees returns recommended fee rates in sat/vB: fastestFee,\n// halfHourFee, hourFee, economyFee and minimumFee. This template treats\n// halfHourFee (the ~30 minute recommendation) as \"the recommended fee\".\n// /btc-mempool returns txCount and totalVsize for the current mempool.\n// Optional second condition: when mempoolClearThreshold is greater than\n// 0, the alert also requires the mempool txCount to be at or below it\n// (a clearing mempool). 0 disables the second condition.\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst feeThreshold = Number(config.feeThresholdSatVb);\nconst mempoolClearThreshold = Number(config.mempoolClearThreshold ?? 0);\n\nconst fees = $('Get BTC Fees').first().json || {};\nconst mempool = $('Get BTC Mempool').first().json || {};\n\nconst recommended = fees.halfHourFee !== undefined && fees.halfHourFee !== null ? Number(fees.halfHourFee) : null;\nconst txCount = mempool.txCount !== undefined && mempool.txCount !== null ? Number(mempool.txCount) : null;\nconst totalVsize = mempool.totalVsize !== undefined && mempool.totalVsize !== null ? Number(mempool.totalVsize) : null;\n\nconst feeOk = recommended !== null && Number.isFinite(feeThreshold) && recommended <= feeThreshold;\nconst mempoolOk = !(mempoolClearThreshold > 0) || (txCount !== null && txCount <= mempoolClearThreshold);\nconst alertNeeded = feeOk && mempoolOk;\n\nif (!alertNeeded) {\n  return [{ json: { alertNeeded: false, alertText: '', recommendedFeeSatVb: recommended, feeThresholdSatVb: feeThreshold, mempoolTxCount: txCount, mempoolClearThreshold } }];\n}\n\nconst alertText =\n  'Bitcoin Fee Alert: recommended fee (halfHourFee) is ' + recommended + ' sat/vB, at or below your threshold of ' +\n  feeThreshold + ' sat/vB.\\n' +\n  '- fastestFee: ' + fees.fastestFee + ' sat/vB\\n' +\n  '- halfHourFee: ' + fees.halfHourFee + ' sat/vB\\n' +\n  '- hourFee: ' + fees.hourFee + ' sat/vB\\n' +\n  '- economyFee: ' + fees.economyFee + ' sat/vB\\n' +\n  '- minimumFee: ' + fees.minimumFee + ' sat/vB\\n' +\n  '- mempool: ' + txCount + ' transactions, ' + totalVsize + ' vbytes total' +\n  (mempoolClearThreshold > 0 ? ' (clear threshold: ' + mempoolClearThreshold + ' transactions)' : '');\nreturn [{ json: { alertNeeded: true, alertText, recommendedFeeSatVb: recommended, feeThresholdSatVb: feeThreshold, mempoolTxCount: txCount, mempoolClearThreshold } }];\n",
+        "options": {}
+      },
+      "id": "b887a7e5-330a-4dac-a633-601dbb799624",
+      "name": "Evaluate Fees",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "66f76c02-cfe5-459e-898a-2929593068c5",
+              "leftValue": "={{ $json.alertNeeded }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "b95949de-731f-40d4-933e-aab17395ed0c",
+      "name": "Alert Condition Met?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1d4fd657-df97-4d5f-852b-a9cfbaab396a",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f4b5708f-f1d7-4cea-bf02-064fb36200a4",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get BTC Fees",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get BTC Fees": {
+      "main": [
+        [
+          {
+            "node": "Get BTC Mempool",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get BTC Mempool": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Fees",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Fees": {
+      "main": [
+        [
+          {
+            "node": "Alert Condition Met?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Condition Met?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
