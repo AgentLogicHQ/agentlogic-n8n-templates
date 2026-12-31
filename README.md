@@ -1,8 +1,16 @@
 # AgentLogic n8n Workflow Templates
 
-Fifty ready-to-import n8n workflow templates built on the AgentLogic APIs. Every template uses **core n8n nodes only** (Schedule Trigger, Webhook, Set, HTTP Request, IF, Code, Sticky Note, NoOp, Respond to Webhook) — no custom or community packages — so anyone can import and run them as-is.
+Forty ready-to-import n8n workflow templates built on the AgentLogic APIs. Every template uses **core n8n nodes only** (Schedule Trigger, Webhook, Set, HTTP Request, IF, Code, Sticky Note, NoOp, Respond to Webhook) — no custom or community packages — so anyone can import and run them as-is.
 
-**Status (Dec 31, 2026).** Built and validated locally (JSON parse, connection integrity, code syntax, mocked logic simulations). Not yet imported into a live n8n instance; that live import test is the next step.
+**Status: STAGED (Dec 31, 2026).** Built and validated locally (JSON parse, connection integrity, code syntax, mocked logic simulations). Not published anywhere yet, and not yet imported into a live n8n instance.
+
+**Fixed Dec 31, 2026 after live n8n testing.** All 50 templates were imported into a live n8n 2.50.23 instance and a representative set was executed end to end against the live APIs. Three defects were found and fixed in the templates below:
+
+- **F1 — query strings:** the Code-node sandbox in n8n does not provide `URLSearchParams`, so the eleven webhook templates that build query strings now use a small built-in replacement; the parameters they send are unchanged. (ai-visibility-report, broken-link-audit, business-verify-lookup, business-verify-onboarding, domain-mailcheck, ens-lookup, eth-ens-wallet-lookup, ln-invoice-decoder, pay-preflight-guard, settlement-receipt-verifier, token-info-lookup)
+- **F2 — webhook payloads:** the Webhook node nests the POST body under a `body` field, and several templates read payload fields from the top level, where they are always empty. Those templates now read the fields from the body, as their READMEs describe. (business-verify-lookup, business-verify-onboarding, ens-lookup, ln-invoice-decoder, pay-preflight-guard, settlement-receipt-verifier, token-info-lookup, flaw-audit-site-check, stack-lookup, seo-report)
+- **F3 — branch wiring:** in three templates the success branch of the decision step pointed at the negative output and the success output was not connected; a successful check reported as failed. The branches are now wired the right way round. (ens-lookup, pay-preflight-guard, settlement-receipt-verifier)
+
+Every other webhook template was audited for the same payload pattern and already handled the body correctly. One live-test finding was on the API side, not in the templates: the Chain Data `/token-transfers` route currently returns HTTP 502 on Base, which blocks wallet-watch's transfer check until the API is fixed.
 
 ## Shared setup
 
@@ -10,7 +18,7 @@ Fifty ready-to-import n8n workflow templates built on the AgentLogic APIs. Every
 - **Alerts:** scheduled templates deliver through a configurable alert webhook URL from the Config node (a Discord or Slack incoming webhook works out of the box; the alert node can be swapped for n8n's native Telegram or Email nodes).
 - **First run:** the stateful templates store a silent baseline on their first run and only alert from the second run onward.
 
-## The templates
+## The forty templates
 
 | # | Template | What it does | Trigger | Cost per run |
 |---|----------|--------------|---------|--------------|
@@ -64,26 +72,3 @@ Each folder contains the importable workflow JSON and a README covering configur
 - Business Verify API — https://business-verify-api.agentlogic.workers.dev (`/verify`)
 - Flaw Audit API — https://flaw-audit-api.agentlogic.workers.dev (`/audit`, `/check`)
 - Site Intel API — https://site-intel-api.agentlogic.workers.dev (`/stack`, `/seo`, `/links`, `/mailcheck`, `/ai-visibility`)
-
-## Ethereum pack
-
-Ten templates preconfigured for Ethereum mainnet (chain=ethereum). Example token addresses in their Config nodes are the well-known mainnet contracts (USDC, USDT, WETH), marked as examples to replace.
-
-| # | Template | What it does | Trigger | Cost per run |
-|---|----------|--------------|---------|--------------|
-| 1 | [ETH Gas Tracker](eth-gas-tracker/) | Logs each mainnet gas reading into a capped 96-reading history in static data; alerts once when gas crosses down to/below a gwei threshold (cheap execution window), re-arming only after it rises above again | 15-minute schedule | US$0.001 (US$0.096/day) |
-| 2 | [ETH Wallet Watch](eth-wallet-watch/) | Watches a mainnet wallet's ETH balance (+ optional token balance) and inbound transfers; alerts on balance moves past a % threshold or new inbound transfers | Hourly schedule | US$0.003–0.005 |
-| 3 | [ETH Token Price Alert](eth-token-price-alert/) | Polls spot prices for up to 5 mainnet tokens in one call (defaults: USDC, USDT, WETH examples); alerts when any moves more than a set % since the last run; `found:false` tokens are skipped, never priced | 15-minute schedule | US$0.005 (US$0.48/day) |
-| 4 | [ETH Token Profile Screener](eth-token-profile-screener/) | Screens a list of mainnet tokens (metadata, spot price, window transfer activity) and delivers one daily digest; unscreenable tokens are listed honestly as "could not screen" | Daily schedule | US$0.005 per token |
-| 5 | [ETH Contract Monitor](eth-contract-monitor/) | Polls one mainnet contract view call (user-supplied calldata; `totalSupply()` selector as the documented example); decodes single-word returns as uint256 and alerts on any change, or in threshold mode only on a crossing; multi-word returns compared as raw hex, change mode only | Hourly schedule | US$0.002 (US$0.048/day) |
-| 6 | [ETH ENS + Wallet Lookup](eth-ens-wallet-lookup/) | Webhook-triggered: takes an ENS name or an address, resolves it via /ens (forward or reverse), then returns the /wallet-profile for that address as one combined profile response; not-found lookups return a clean shape with nothing fabricated | Webhook (POST) | US$0.008 per completed lookup (US$0.003 if the name does not resolve) |
-| 7 | [ETH Portfolio Digest](eth-portfolio-digest/) | Daily digest of mainnet ETH + listed token balances across a configurable wallet list; /balances returns all five chains in one call, so the digest filters to the ethereum entry; failed token reads are listed as unavailable, never dropped | Daily schedule | Wallets × US$0.003 + pairs × US$0.002 (2 wallets + 2 tokens = US$0.014) |
-| 8 | [ETH Transaction Watcher](eth-tx-watcher/) | Polls one mainnet transaction every 5 minutes until it has a receipt, then alerts exactly once (hash, status, block, gas used); "confirmed" means a receipt exists — the API returns no confirmation count | 5-minute schedule | US$0.002 per check until confirmed |
-| 9 | [ETH Allowance Monitor](eth-allowance-monitor/) | Mainnet approval security watch: polls one token allowance (wallet + spender) every 6 hours and alerts on any change, with revocations and finite→unlimited changes flagged explicitly; values compared as BigInt strings, never floats | 6-hour schedule | US$0.001 (US$0.004/day) |
-| 10 | [ETH Token Balance Alert](eth-token-balance-alert/) | Alerts when a mainnet wallet's holding of one token (default: USDC example) crosses a whole-token threshold in either direction; crossing-only (no repeat alerts while it stays on one side), decided by exact BigInt comparison of the raw balance against the decimals-scaled threshold | Hourly schedule | US$0.002 (US$0.048/day) |
-
-Each folder contains the importable workflow JSON and a README covering configuration, alert setup, exact per-run cost math, and honest limits.
-
-## API used
-
-- Chain Data API — https://chain-data-api.agentlogic.workers.dev (`/gas`, `/balance`, `/token-balance`, `/token-transfers`, `/token-prices`, `/token-profile`, `/contract-read`, `/ens`, `/wallet-profile`, `/balances`, `/tx`, `/allowance`), all called with `chain=ethereum` where the route takes a chain parameter. /ens is Ethereum-only by API design.
