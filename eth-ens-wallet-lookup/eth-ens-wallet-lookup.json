@@ -74,7 +74,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst body = input.body && typeof input.body === 'object' ? input.body : {};\nconst rawValue = String(body.name || body.address || input.name || input.address || '').trim();\nconst isAddress = /^0x[0-9a-fA-F]{40}$/.test(rawValue);\nconst params = new URLSearchParams();\nparams.set('name', rawValue);\nparams.set('chain', input.chain || 'ethereum');\nreturn [{ json: { ...input, lookupValue: rawValue, isAddress, direction: isAddress ? 'reverse' : 'forward', ensQueryString: params.toString() } }];"
+        "jsCode": "const input = $input.first().json;\nconst body = input.body && typeof input.body === 'object' ? input.body : {};\nconst rawValue = String(body.name || body.address || input.name || input.address || '').trim();\nconst isAddress = /^0x[0-9a-fA-F]{40}$/.test(rawValue);\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nparams.set('name', rawValue);\nparams.set('chain', input.chain || 'ethereum');\nreturn [{ json: { ...input, lookupValue: rawValue, isAddress, direction: isAddress ? 'reverse' : 'forward', ensQueryString: params.toString() } }];"
       }
     },
     {
