@@ -1,0 +1,232 @@
+{
+  "name": "Business Verify Batch Digest",
+  "nodes": [
+    {
+      "id": "00185152-0000-4000-8000-000000185152",
+      "name": "Sticky Note \u2014 Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Business Verify Batch Digest\n\n**Setup**\n1. Open **Config \u2014 EDIT ME**: replace `al1_REPLACE_ME` with your AgentLogic API key, edit `businessesJson` (a JSON array of {name, url} objects), and set `alertWebhookUrl`.\n2. Activate the workflow. It runs weekly by default (Mondays 09:00); change the Schedule node for a different cadence.\n\nEach business costs one GET /verify call at US$0.02. One failed business lands in the digest as \"check failed\" and never fails the run.",
+        "height": 380,
+        "width": 560
+      },
+      "position": [
+        -700,
+        -160
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "00000201-0000-4000-8000-000000000201",
+      "name": "Schedule \u2014 Weekly",
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "position": [
+        -320,
+        0
+      ],
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2
+    },
+    {
+      "id": "00000202-0000-4000-8000-000000000202",
+      "name": "Config \u2014 EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0000011-0000-4000-8000-000000000011",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            },
+            {
+              "id": "c0000012-0000-4000-8000-000000000012",
+              "name": "businessesJson",
+              "type": "string",
+              "value": "[{\"name\": \"Example Co.\", \"url\": \"https://example.com\"}, {\"name\": \"Second Business\", \"url\": \"https://example.org\"}]"
+            },
+            {
+              "id": "c0000013-0000-4000-8000-000000000013",
+              "name": "alertWebhookUrl",
+              "type": "string",
+              "value": "https://REPLACE_ME/alert-webhook"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "position": [
+        -80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "00000203-0000-4000-8000-000000000203",
+      "name": "Split Businesses",
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nlet businesses = [];\ntry { businesses = JSON.parse(cfg.businessesJson || '[]'); } catch (e) { businesses = []; }\nif (!Array.isArray(businesses)) businesses = [];\nreturn businesses.filter((b) => b && b.url).map((b) => ({\n  json: { name: b.name || '', url: String(b.url), apiKey: cfg.apiKey, alertWebhookUrl: cfg.alertWebhookUrl || '' },\n}));\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        160,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000204-0000-4000-8000-000000000204",
+      "name": "GET /verify",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "url": "=https://business-verify-api.agentlogic.workers.dev/verify?url={{ encodeURIComponent($json.url) }}{{ $json.name ? '&name=' + encodeURIComponent($json.name) : '' }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        400,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "00000205-0000-4000-8000-000000000205",
+      "name": "Build Digest",
+      "parameters": {
+        "jsCode": "const splitItems = $('Split Businesses').all();\nconst results = $input.all();\nconst pass = [];\nconst review = [];\nconst failed = [];\nfor (let i = 0; i < results.length; i++) {\n  const item = results[i];\n  const srcIdx = item.pairedItem && typeof item.pairedItem.item === 'number' ? item.pairedItem.item : i;\n  const src = (splitItems[srcIdx] && splitItems[srcIdx].json) || {};\n  const name = src.name || '';\n  const url = src.url || '';\n  const label = name ? name + ' (' + url + ')' : url;\n  const v = item.json || {};\n  // A transport/HTTP failure (continueRegularOutput) or an ok:false answer\n  // with no verification fields is a failed check, not a failed run.\n  if (v.error && v.exists === undefined && v.live === undefined) {\n    failed.push({ name, url, error: String(v.error) });\n    continue;\n  }\n  const reasons = [];\n  if (!v.exists) reasons.push('Business website does not appear to exist (exists is false).');\n  if (!v.live) reasons.push('Business website is not live (httpStatus: ' + (v.httpStatus ?? 'unknown') + ').');\n  if (v.httpStatus && (v.httpStatus < 200 || v.httpStatus >= 400)) reasons.push('Website returned HTTP status ' + v.httpStatus + '.');\n  if (v.flawClass === 'major') {\n    reasons.push('Website flaw class is \"major\".');\n  } else if (v.flawClass !== 'clean' && v.flawClass !== 'minor') {\n    reasons.push('Website flaw class is ' + (v.flawClass === null || v.flawClass === undefined ? 'null' : '\"' + v.flawClass + '\"') + ' (expected \"clean\" or \"minor\").');\n  }\n  const verdicts = [];\n  for (const key of ['canada', 'usa']) {\n    if (v[key] && v[key].verdict) verdicts.push({ jurisdiction: key, verdict: v[key].verdict });\n  }\n  for (const vd of verdicts) {\n    if (vd.verdict !== 'match') reasons.push('Registry verdict for ' + vd.jurisdiction + ' is \"' + vd.verdict + '\" (expected \"match\").');\n  }\n  if (Array.isArray(v.topFlaws)) {\n    for (const flaw of v.topFlaws) {\n      if (flaw && flaw.summary) reasons.push('Flaw (' + (flaw.severity || 'unknown severity') + '): ' + flaw.summary);\n    }\n  }\n  const siteOk = v.exists === true && v.live === true;\n  const flawsOk = v.flawClass === 'clean' || v.flawClass === 'minor';\n  const registryOk = verdicts.every((x) => x.verdict === 'match');\n  if (siteOk && flawsOk && registryOk) pass.push({ name, url, score: v.score ?? null });\n  else review.push({ name, url, reasons });\n}\nconst lines = [];\nlines.push('Business Verify batch digest: ' + pass.length + ' pass, ' + review.length + ' review, ' + failed.length + ' check failed.');\nif (pass.length) { lines.push('', 'PASS:'); for (const b of pass) lines.push('- ' + (b.name ? b.name + ' (' + b.url + ')' : b.url) + (b.score !== null ? ' \u2014 score ' + b.score : '')); }\nif (review.length) { lines.push('', 'REVIEW:'); for (const b of review) { lines.push('- ' + (b.name ? b.name + ' (' + b.url + ')' : b.url)); for (const r of b.reasons) lines.push('  - ' + r); } }\nif (failed.length) { lines.push('', 'CHECK FAILED:'); for (const b of failed) lines.push('- ' + (b.name ? b.name + ' (' + b.url + ')' : b.url) + ' \u2014 ' + b.error); }\nreturn [{ json: { alertText: lines.join('\\n'), passCount: pass.length, reviewCount: review.length, failedCount: failed.length, pass, review, failed, alertWebhookUrl: results.length && splitItems.length ? (splitItems[0].json.alertWebhookUrl || '') : '' } }];\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        640,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000206-0000-4000-8000-000000000206",
+      "name": "Send Alert",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        880,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Weekly": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config \u2014 EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Split Businesses",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Split Businesses": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /verify",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /verify": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Digest",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send Alert",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
