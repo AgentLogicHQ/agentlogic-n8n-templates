@@ -1,0 +1,279 @@
+{
+  "name": "Whale Transfer Alert \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Whale Transfer Alert \u2014 AgentLogic Chain Data\n\n**Read this first \u2014 what this template can and cannot watch**\nGET /token-transfers is **wallet-scoped**: `address` is the wallet whose sent and received transfers are returned, and `token` restricts the scan to one token contract. The API has **no global per-token transfer listing**, so this template watches transfers of one token **for one wallet you choose** (`watchAddress`) \u2014 for example a known whale wallet, an exchange hot wallet, or your own wallet. It does not list every transfer of a token across all wallets.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, wallet to watch, token contract, chain, minimum transfer amount in whole tokens, alert webhook).\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Activate the workflow. There is no baseline and no dedupe state: any run whose returned window contains a qualifying transfer alerts.\n\nSee README.md for field-by-field setup, webhook help, per-run costs, and the overlapping-window note.",
+        "height": 380,
+        "width": 520,
+        "color": 4
+      },
+      "id": "02dc4a3d-70aa-4a57-b9d8-208b93d3ff1c",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "a540a149-1fe6-4d4f-8b66-1d0703f0c561",
+      "name": "Schedule \u2014 Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "65f2844b-f165-428e-9799-61820e72b2dd",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "b3127b02-83b0-4a85-8074-955464d59c41",
+              "name": "watchAddress",
+              "value": "0x0000000000000000000000000000000000000000",
+              "type": "string"
+            },
+            {
+              "id": "21a12793-eac9-4011-b2f0-b1e085892189",
+              "name": "tokenContract",
+              "value": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+              "type": "string"
+            },
+            {
+              "id": "971f953c-f3d5-4103-9429-d01cb7961abe",
+              "name": "chain",
+              "value": "base",
+              "type": "string"
+            },
+            {
+              "id": "a77b744e-899f-4b00-9752-13167bed7f17",
+              "name": "minTransferAmount",
+              "value": 1000,
+              "type": "number"
+            },
+            {
+              "id": "4c9df0a5-9027-4233-a783-bb981b9b34a1",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "cc81776a-4b40-41bb-87d6-9028c1a80bf2",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/token-transfers?address=' + $('Config \u2014 EDIT ME').first().json.watchAddress + '&token=' + $('Config \u2014 EDIT ME').first().json.tokenContract + '&chain=' + ($('Config \u2014 EDIT ME').first().json.chain || 'base') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ad4d58ff-954f-43be-9a4f-46c00bab8cf2",
+      "name": "Get Token Transfers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Filter Whale Transfers\n// GET /token-transfers is WALLET-scoped: `address` is the wallet whose\n// sent+received transfers are returned, and `token` restricts the scan\n// to one token contract. There is no global per-token transfer listing\n// on this API, so this template watches one token's transfers for one\n// wallet (see README \u2014 the compromise is documented there).\n//\n// Amount comparison is BigInt-safe: each transfer carries valueRaw\n// (raw integer string) and, because a token is specified, the response\n// carries that token's `decimals`. The whole-token threshold from\n// Config is converted to raw units with string math \u2014 raw wei values\n// are never compared as floats.\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst d = $input.first().json || {};\nconst transfers = Array.isArray(d.transfers) ? d.transfers : [];\nconst decimals = d.decimals !== null && d.decimals !== undefined ? Number(d.decimals) : null;\n\n// Parse a non-negative decimal string into raw units at `dec` decimals.\n// Returns a BigInt, or null when the string is not a plain decimal or\n// carries more fractional digits than the token supports.\nfunction parseDecimalToRaw(str, dec) {\n  const s = String(str).trim();\n  if (!/^\\d+(\\.\\d+)?$/.test(s)) return null;\n  const parts = s.split('.');\n  const intPart = parts[0];\n  const fracPart = parts.length > 1 ? parts[1] : '';\n  if (fracPart.length > dec) return null;\n  return BigInt(intPart + fracPart.padEnd(dec, '0'));\n}\n\nlet thresholdRaw = null;\nif (decimals !== null && Number.isInteger(decimals) && decimals >= 0) {\n  thresholdRaw = parseDecimalToRaw(config.minTransferAmount !== undefined ? config.minTransferAmount : '0', decimals);\n}\n\nconst whales = [];\nfor (const t of transfers) {\n  let raw = null;\n  if (t.valueRaw !== null && t.valueRaw !== undefined) {\n    try { raw = BigInt(String(t.valueRaw)); } catch (e) { raw = null; }\n  }\n  let qualifies = false;\n  if (raw !== null && thresholdRaw !== null) {\n    qualifies = raw >= thresholdRaw;\n  } else if (t.value !== null && t.value !== undefined && decimals !== null && thresholdRaw !== null) {\n    const parsed = parseDecimalToRaw(t.value, decimals);\n    if (parsed !== null) qualifies = parsed >= thresholdRaw;\n  }\n  if (qualifies) whales.push(t);\n}\n\nif (whales.length === 0) {\n  return [{ json: { whaleFound: false, alertText: '', count: 0, watchAddress: config.watchAddress, tokenContract: config.tokenContract, chain: config.chain || 'base' } }];\n}\n\nconst lines = [];\nlines.push('Whale Transfer Alert: ' + whales.length + ' transfer(s) of token ' + config.tokenContract + ' at or above ' + config.minTransferAmount + ' whole tokens, involving wallet ' + config.watchAddress + ' (' + (config.chain || 'base') + '):');\nfor (const t of whales) {\n  const amt = t.value !== null && t.value !== undefined ? t.value : (t.valueRaw !== undefined ? t.valueRaw + ' raw units' : '?');\n  lines.push('- ' + amt + ' tokens: ' + (t.from || 'unknown') + ' -> ' + (t.to || 'unknown') + (t.blockNumber !== null && t.blockNumber !== undefined ? ' at block ' + t.blockNumber : '') + (t.transactionHash ? ' (tx ' + t.transactionHash + ')' : ''));\n}\n\nreturn [{ json: { whaleFound: true, alertText: lines.join('\\n'), count: whales.length, watchAddress: config.watchAddress, tokenContract: config.tokenContract, chain: config.chain || 'base' } }];\n",
+        "options": {}
+      },
+      "id": "2512db25-ba54-415c-a176-68b9601ce6e6",
+      "name": "Filter Whale Transfers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3-if-0001",
+              "leftValue": "={{ $json.whaleFound }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a2ab78a1-8ddb-4bb7-93cd-ebf76f6b0a41",
+      "name": "Whale Transfers Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "554cc44c-2043-491b-a54a-08bf713e3a56",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b38f0b3a-535c-4ac0-b582-f63b3231df51",
+      "name": "No Whale Transfers",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Token Transfers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Transfers": {
+      "main": [
+        [
+          {
+            "node": "Filter Whale Transfers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Whale Transfers": {
+      "main": [
+        [
+          {
+            "node": "Whale Transfers Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Whale Transfers Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Whale Transfers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
