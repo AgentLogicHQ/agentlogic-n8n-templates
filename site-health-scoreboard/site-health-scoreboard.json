@@ -1,0 +1,303 @@
+{
+  "name": "Site Health Scoreboard \u2014 AgentLogic Flaw Audit + Site Intel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Site Health Scoreboard \u2014 AgentLogic Flaw Audit + Site Intel\n\nWeekly three-API scoreboard. Each run calls Flaw Audit `/check` (lite), Site Intel `/stack`, and Site Intel `/mailcheck` for the Config site and always posts one combined scoreboard to your alert webhook.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME**: your own AgentLogic API key (`al1_...`), the site `url`, and the alert webhook URL. The key goes in the `X-API-Key` header on all three calls. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.035 per run (weekly). See README.md.\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "21c93da9-a047-4756-a287-b629041f32ac",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "1202e8d4-a5c5-4b25-ada0-30c974615ed2",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0f2345a2-62b4-4cf1-b4eb-64c3063110ab",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "4b7fe575-94d0-4e4f-885d-7e73cef97d08",
+              "name": "url",
+              "value": "https://example.com",
+              "type": "string"
+            },
+            {
+              "id": "ee6ab194-9ef1-4708-9b80-ec00d643c0ea",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f6a1b302-564a-4899-970d-291955c07fdd",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $input.first().json;\nlet domain = String(cfg.url || '').trim().toLowerCase();\ndomain = domain.replace(/^https?:\\/\\//, '').split('/')[0].split(':')[0].replace(/^www\\./, '');\nreturn [{ json: {\n  checkUrl: 'https://flaw-audit-api.agentlogic.workers.dev/check?url=' + encodeURIComponent(cfg.url),\n  stackUrl: 'https://site-intel-api.agentlogic.workers.dev/stack?url=' + encodeURIComponent(cfg.url),\n  mailUrl: 'https://site-intel-api.agentlogic.workers.dev/mailcheck?domain=' + encodeURIComponent(domain),\n} }];",
+        "options": {}
+      },
+      "id": "27b8e5ec-d45b-458a-bc8c-9aeb126fce2d",
+      "name": "Prepare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.checkUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "a46c3129-47b8-4392-a24e-3afd23b500e5",
+      "name": "Call Site Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Prepare').first().json.stackUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ea5a51b4-22d1-4062-9aa9-e5f04083cfa8",
+      "name": "Call Stack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Prepare').first().json.mailUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "15fb8c55-5f06-4f25-b5c5-10513e3a712a",
+      "name": "Call Mailcheck",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst check = $('Call Site Check').first().json || {};\nconst stack = $('Call Stack').first().json || {};\nconst mail = $input.first().json || {};\nconst topFlaws = Array.isArray(check.topFlaws) ? check.topFlaws : [];\nconst libLabels = (Array.isArray(stack.libraries) ? stack.libraries : []).map((l) => ((l && l.name) || 'unknown') + (l && l.version ? '@' + l.version : ''));\nconst server = stack.server && typeof stack.server === 'object' ? stack.server : {};\nconst mx = mail.mx || {}; const spf = mail.spf || {}; const dmarc = mail.dmarc || {}; const dkim = mail.dkim || {};\nconst lines = ['Site Health Scoreboard \u2014 ' + cfg.url,\n  'Flaw Audit (lite) score: ' + (check.score != null ? check.score + '/100' : 'unknown') + ' (' + (check.flawCount != null ? check.flawCount : topFlaws.length) + ' flaws)',\n  'Stack: platform ' + (stack.platform || 'none detected') + (libLabels.length ? ', libraries ' + libLabels.slice(0, 10).join(', ') : '') + (server.server ? ', server ' + server.server : ''),\n  'Mail: MX ' + (mx.present ? 'present' : 'missing') + ', SPF ' + (spf.present ? 'present' : 'missing') + ', DMARC ' + (dmarc.present ? 'present' : 'missing') + ', DKIM ' + (dkim.found ? 'found' : 'not found under probed selectors')];\nif (topFlaws.length) { lines.push('Top flaws:'); topFlaws.slice(0, 5).forEach((f) => lines.push('- [' + (f.severity || '?') + '] ' + (f.summary || f.type || 'flaw'))); }\nreturn [{ json: { alertText: lines.join('\\n'), auditScore: check.score != null ? check.score : null } }];",
+        "options": {}
+      },
+      "id": "d52c0c0a-2679-4b37-b172-9367acd505ea",
+      "name": "Combine and Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "880de614-5551-4b84-95c6-af5907cc9c4d",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "Call Site Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Site Check": {
+      "main": [
+        [
+          {
+            "node": "Call Stack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Stack": {
+      "main": [
+        [
+          {
+            "node": "Call Mailcheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Mailcheck": {
+      "main": [
+        [
+          {
+            "node": "Combine and Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine and Score": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
