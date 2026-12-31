@@ -1,0 +1,302 @@
+{
+  "connections": {
+    "Webhook — ENS Lookup": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build ENS Query",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build ENS Query": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /ens",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /ens": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Format Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Format Result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Resolved?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Resolved?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Not Found Output",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Found Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Found",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Not Found Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Not Found",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "name": "ENS Profile Lookup",
+  "nodes": [
+    {
+      "id": "8c80db29-d2c9-508d-a022-e633214ce010",
+      "name": "Sticky Note — Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## ENS Profile Lookup\n\n**Setup**\n1. Open the **Config — EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `ens-lookup`\n- Expected JSON payload:\n```json\n{\n  \"name\": \"vitalik.eth\"\n}\n```\n`name` is required by the API. It may be an ENS name (forward lookup) or a 0x address (reverse lookup). An optional `chain` field is sent only when non-empty, and the API only accepts `ethereum` for ENS.\n\n**Cost:** US$0.003 per /ens call.",
+        "height": 460,
+        "width": 420
+      },
+      "position": [
+        -640,
+        -120
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "872caa32-3605-5625-8ce7-20092c1173bb",
+      "name": "Webhook — ENS Lookup",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "ens-lookup",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "43266c41-973b-528c-8d39-81862737830c"
+    },
+    {
+      "id": "7fc8b73f-0016-59f5-87c7-f82d655e101e",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f3cbf508-7ac2-5e2b-b8c9-181470c40bc3",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "51b9bb2f-5e54-5dec-b264-8bc5df580988",
+      "name": "Build ENS Query",
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('name', input.name || '');\nif (input.chain) params.set('chain', input.chain);\nreturn [{ json: { ...input, ensQueryString: params.toString() } }];"
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "884f77f7-e963-5d52-b5ab-a247c7f5f37c",
+      "name": "GET /ens",
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "=https://chain-data-api.agentlogic.workers.dev/ens?{{ $json.ensQueryString }}"
+      },
+      "position": [
+        560,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "9f8f89e3-1167-5e46-9e82-5b1cf8fcaefe",
+      "name": "Format Result",
+      "parameters": {
+        "jsCode": "const ens = $input.first().json;\nconst build = $('Build ENS Query').first().json;\nconst requestedName = build.name || '';\nconst resolved = ens.resolved === true;\nreturn [{ json: { decision: resolved ? 'found' : 'not_found', found: resolved, name: ens.name ?? null, address: ens.address ?? null, requestedName, chain: ens.chain || 'ethereum', chainId: ens.chainId ?? 1, resolved, ensResponse: ens } }];"
+      },
+      "position": [
+        800,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "089f7680-4976-5972-8d20-ab0b20014039",
+      "name": "Resolved?",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "ffe285a5-2e3d-590b-8ffa-2f3e4819f061",
+              "leftValue": "={{ $json.decision }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "found"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "position": [
+        1040,
+        0
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2
+    },
+    {
+      "id": "a7e8ea47-0838-5ca4-91dc-5bd43d69d38b",
+      "name": "Found Output",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { found: true, name: r.name, address: r.address, chain: r.chain, chainId: r.chainId, resolved: true } }];"
+      },
+      "position": [
+        1280,
+        -120
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "71d7884d-4183-5d46-a5a1-db9c395adca4",
+      "name": "Not Found Output",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { found: false, name: r.name, address: r.address, chain: r.chain, chainId: r.chainId, resolved: false } }];"
+      },
+      "position": [
+        1280,
+        140
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "95f9cd1b-b6b4-55b6-911c-42b405997de7",
+      "name": "Respond — Found",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1520,
+        -120
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    },
+    {
+      "id": "5bbd0861-961f-5919-9b22-d4b1a573c82c",
+      "name": "Respond — Not Found",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1520,
+        140
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0
+}
