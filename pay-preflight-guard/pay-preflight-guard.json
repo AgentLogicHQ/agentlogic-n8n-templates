@@ -59,9 +59,16 @@
       "main": [
         [
           {
-            "index": 0,
+            "node": "Go Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "No-Go Output",
-            "type": "main"
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -155,7 +162,7 @@
       "id": "9ac456a1-1c67-5a55-a736-0e77a0ca76f8",
       "name": "Build Preflight Query",
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('wallet', input.wallet || '');\nif (input.seller) {\n  params.set('seller', String(input.seller));\n} else {\n  if (input.network) params.set('network', String(input.network));\n  if (input.asset) params.set('asset', String(input.asset));\n  if (input.amount !== undefined && input.amount !== null && input.amount !== '') params.set('amount', String(input.amount));\n  if (input.payTo) params.set('payTo', String(input.payTo));\n}\nif (input.nonce) params.set('nonce', String(input.nonce));\nreturn [{ json: { ...input, preflightQueryString: params.toString() } }];"
+        "jsCode": "const rawInput = $input.first().json;\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nparams.set('wallet', input.wallet || '');\nif (input.seller) {\n  params.set('seller', String(input.seller));\n} else {\n  if (input.network) params.set('network', String(input.network));\n  if (input.asset) params.set('asset', String(input.asset));\n  if (input.amount !== undefined && input.amount !== null && input.amount !== '') params.set('amount', String(input.amount));\n  if (input.payTo) params.set('payTo', String(input.payTo));\n}\nif (input.nonce) params.set('nonce', String(input.nonce));\nreturn [{ json: { ...input, preflightQueryString: params.toString() } }];"
       },
       "position": [
         320,
