@@ -62,7 +62,7 @@
       "id": "ac56b13a-2861-4525-8bd8-c80f606e7b7d",
       "name": "Build Decode Query",
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('invoice', input.invoice || '');\nreturn [{ json: { ...input, decodeQueryString: params.toString() } }];"
+        "jsCode": "const rawInput = $input.first().json;\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nparams.set('invoice', input.invoice || '');\nreturn [{ json: { ...input, decodeQueryString: params.toString() } }];"
       },
       "position": [
         320,
