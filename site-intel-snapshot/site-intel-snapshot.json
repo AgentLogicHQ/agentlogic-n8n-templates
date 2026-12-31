@@ -1,0 +1,304 @@
+{
+  "name": "Site Intel Snapshot",
+  "nodes": [
+    {
+      "id": "00185152-0000-4000-8000-000000185152",
+      "name": "Sticky Note \u2014 Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Site Intel Snapshot\n\n**Setup**\n1. Open **Config \u2014 EDIT ME**: replace `al1_REPLACE_ME` with your AgentLogic API key, set `siteUrl`, and set `alertWebhookUrl`.\n2. Activate the workflow. It runs daily by default (09:00).\n3. The **first run only stores a baseline** and sends no alert. Later runs alert only when a key field changes.\n\n**Routes:** GET /stack (US$0.02) + GET /seo (US$0.05) = US$0.07 per run.",
+        "height": 380,
+        "width": 560
+      },
+      "position": [
+        -700,
+        -160
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "00000301-0000-4000-8000-000000000301",
+      "name": "Schedule \u2014 Daily",
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "position": [
+        -320,
+        0
+      ],
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2
+    },
+    {
+      "id": "00000302-0000-4000-8000-000000000302",
+      "name": "Config \u2014 EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0000021-0000-4000-8000-000000000021",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            },
+            {
+              "id": "c0000022-0000-4000-8000-000000000022",
+              "name": "siteUrl",
+              "type": "string",
+              "value": "https://example.com"
+            },
+            {
+              "id": "c0000023-0000-4000-8000-000000000023",
+              "name": "alertWebhookUrl",
+              "type": "string",
+              "value": "https://REPLACE_ME/alert-webhook"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "position": [
+        -80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "00000303-0000-4000-8000-000000000303",
+      "name": "GET /stack",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "url": "=https://site-intel-api.agentlogic.workers.dev/stack?url={{ encodeURIComponent($('Config \u2014 EDIT ME').first().json.siteUrl || '') }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        160,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "00000304-0000-4000-8000-000000000304",
+      "name": "GET /seo",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "url": "=https://site-intel-api.agentlogic.workers.dev/seo?url={{ encodeURIComponent($('Config \u2014 EDIT ME').first().json.siteUrl || '') }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        400,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "00000305-0000-4000-8000-000000000305",
+      "name": "Build Snapshot & Compare",
+      "parameters": {
+        "jsCode": "const cfg = $('Config \u2014 EDIT ME').first().json;\nconst stack = $('GET /stack').first().json || {};\nconst seo = $('GET /seo').first().json || {};\nconst names = (arr) => (Array.isArray(arr) ? arr.map((x) => x && x.name).filter(Boolean) : []);\nconst snapshot = {\n  title: seo.title !== undefined ? seo.title : null,\n  description: seo.description !== undefined ? seo.description : null,\n  canonical: seo.canonical !== undefined ? seo.canonical : null,\n  h1Texts: seo.headings && Array.isArray(seo.headings.h1Texts) ? seo.headings.h1Texts : [],\n  h1Count: seo.headings && seo.headings.h1Count !== undefined ? seo.headings.h1Count : null,\n  seoScore: seo.score !== undefined ? seo.score : null,\n  platform: stack.platform !== undefined ? stack.platform : null,\n  platforms: names(stack.platforms),\n  analytics: names(stack.analytics),\n  libraries: (Array.isArray(stack.libraries) ? stack.libraries : []).map((l) => (l.name || '') + (l.version ? '@' + l.version : '')),\n  server: stack.server && stack.server.server !== undefined ? stack.server.server : null,\n  poweredBy: stack.server && stack.server.poweredBy !== undefined ? stack.server.poweredBy : null,\n  hosting: stack.server && Array.isArray(stack.server.hosting) ? stack.server.hosting : [],\n};\nconst store = $getWorkflowStaticData('global');\nconst prev = store.siteIntelSnapshot || null;\nif (!prev) {\n  store.siteIntelSnapshot = snapshot;\n  return [{ json: { changesFound: false, alertText: '', siteUrl: cfg.siteUrl, note: 'Baseline stored on first run; no alert sent.' } }];\n}\nconst changes = [];\nfor (const key of Object.keys(snapshot)) {\n  const oldV = JSON.stringify(prev[key] !== undefined ? prev[key] : null);\n  const newV = JSON.stringify(snapshot[key]);\n  if (oldV !== newV) changes.push(key + ': ' + oldV + ' -> ' + newV);\n}\nstore.siteIntelSnapshot = snapshot;\nif (changes.length === 0) {\n  return [{ json: { changesFound: false, alertText: '', siteUrl: cfg.siteUrl } }];\n}\nconst alertText = 'Site Intel snapshot changed for ' + cfg.siteUrl + ':\\n- ' + changes.join('\\n- ');\nreturn [{ json: { changesFound: true, alertText, siteUrl: cfg.siteUrl, changes } }];\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        640,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000306-0000-4000-8000-000000000306",
+      "name": "Changes Found?",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d3060001-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.changesFound }}",
+              "operator": {
+                "operation": "true",
+                "type": "boolean",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "position": [
+        880,
+        0
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2
+    },
+    {
+      "id": "00000307-0000-4000-8000-000000000307",
+      "name": "Send Alert",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        1120,
+        -120
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "00000308-0000-4000-8000-000000000308",
+      "name": "No Change",
+      "parameters": {},
+      "position": [
+        1120,
+        120
+      ],
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Daily": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config \u2014 EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /stack",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /stack": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /seo",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /seo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Snapshot & Compare",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build Snapshot & Compare": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Changes Found?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Changes Found?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send Alert",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "No Change",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
