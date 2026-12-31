@@ -1,0 +1,285 @@
+{
+  "name": "Contract Value Monitor \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Contract Value Monitor \u2014 AgentLogic Chain Data\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, contract address, raw calldata, chain, alert mode, threshold, alert webhook).\n2. You supply the **callData yourself**: it is the 0x-encoded calldata for the view call (function selector + ABI-encoded arguments). Build it with a contract ABI tool / encoder for your contract's function.\n3. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n4. Activate the workflow. The **first run only stores a baseline** and sends no alert.\n\n**Decoding limit:** a single 32-byte word return is decoded as a uint256. Multi-word / string returns are compared as raw hex in change mode only \u2014 threshold mode does nothing for them.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 380,
+        "width": 520,
+        "color": 4
+      },
+      "id": "3ac23685-c897-42f7-8317-358a208044c8",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "4c2a9fb5-de82-44a5-b806-83f62441081e",
+      "name": "Schedule \u2014 Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2bd745f2-f19c-4c94-ba89-70601b196f4e",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "af7cc65f-8c81-4039-99d8-8df4f0a4ba3f",
+              "name": "contractAddress",
+              "value": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+              "type": "string"
+            },
+            {
+              "id": "a5ec2279-e701-43cb-a444-a66867a18b5f",
+              "name": "callData",
+              "value": "0x70a082310000000000000000000000000000000000000000000000000000000000000000",
+              "type": "string"
+            },
+            {
+              "id": "c9cd74b5-2d56-4b18-8a1d-2e6584648125",
+              "name": "chain",
+              "value": "base",
+              "type": "string"
+            },
+            {
+              "id": "19aa3efe-ed99-4c62-8191-2e957ace0ba8",
+              "name": "alertMode",
+              "value": "change",
+              "type": "string"
+            },
+            {
+              "id": "f01a8bee-dde1-4a22-9181-40c81a9260e8",
+              "name": "thresholdValue",
+              "value": "0",
+              "type": "string"
+            },
+            {
+              "id": "22ddece7-a200-4788-aafc-d0219783a231",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "06e5e516-1e51-4990-af68-d21fd0e3440d",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/contract-read?to=' + $('Config \u2014 EDIT ME').first().json.contractAddress + '&data=' + $('Config \u2014 EDIT ME').first().json.callData + '&chain=' + ($('Config \u2014 EDIT ME').first().json.chain || 'base') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2d8bf27e-3642-493f-ba72-c48ab822690d",
+      "name": "Get Contract Read",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Decode & Compare\n// GET /contract-read returns { returnData, decodedUint, decodedAddress,\n// decodedBool, decodedString }. returnData is the raw hex return data.\n// Decoding here is honest and narrow: when the return is exactly one\n// 32-byte word it is interpreted as a uint256 (BigInt, no float loss);\n// anything longer is compared as raw hex in change mode only and is\n// never threshold-compared.\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst d = $input.first().json || {};\nconst returnData = typeof d.returnData === 'string' ? d.returnData : '0x';\nconst isSingleWord = /^0x[0-9a-fA-F]{64}$/.test(returnData);\n\nlet value = null; // uint256 as a decimal string, or null for multi-word returns\nif (isSingleWord) {\n  value = BigInt(returnData).toString();\n} else if (d.decodedUint !== null && d.decodedUint !== undefined && returnData.length <= 66) {\n  value = String(d.decodedUint);\n}\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.contractValueMonitor || null;\nconst snapshot = { raw: returnData, value: value };\n\n// First run: store the baseline and send no alert.\nif (!prev) {\n  store.contractValueMonitor = snapshot;\n  return [{ json: { changesFound: false, alertText: '', contractAddress: config.contractAddress, chain: config.chain || 'base', note: 'Baseline stored on first run; no alert sent.' } }];\n}\n\nconst mode = String(config.alertMode || 'change').toLowerCase();\nlet alert = false;\nlet reason = '';\n\nif (mode === 'threshold') {\n  if (value !== null && prev.value !== null && prev.value !== undefined) {\n    let thr = null;\n    try { thr = BigInt(String(config.thresholdValue !== undefined ? config.thresholdValue : '0').trim()); } catch (e) { thr = null; }\n    if (thr !== null) {\n      const prevV = BigInt(prev.value);\n      const newV = BigInt(value);\n      const crossedUp = prevV <= thr && newV > thr;\n      const crossedDown = prevV >= thr && newV < thr;\n      if (crossedUp || crossedDown) {\n        alert = true;\n        reason = 'Value crossed the threshold ' + thr.toString() + ': ' + prev.value + ' -> ' + value + ' (' + (crossedUp ? 'crossed up' : 'crossed down') + ').';\n      }\n    }\n  }\n} else {\n  // change mode\n  if (value !== null && prev.value !== null && prev.value !== undefined) {\n    if (value !== prev.value) {\n      alert = true;\n      reason = 'Contract value changed: ' + prev.value + ' -> ' + value + '.';\n    }\n  } else if (returnData !== prev.raw) {\n    alert = true;\n    reason = 'Contract return data changed (multi-word return, compared as raw hex): ' + prev.raw + ' -> ' + returnData + '.';\n  }\n}\n\nstore.contractValueMonitor = snapshot;\n\nif (!alert) {\n  return [{ json: { changesFound: false, alertText: '', contractAddress: config.contractAddress, chain: config.chain || 'base', value: value } }];\n}\n\nconst alertText = 'Contract Value Monitor alert for ' + config.contractAddress + ' (' + (config.chain || 'base') + '):\\n- ' + reason + '\\nCalldata: ' + config.callData + '\\nRaw return data: ' + returnData;\nreturn [{ json: { changesFound: true, alertText: alertText, contractAddress: config.contractAddress, chain: config.chain || 'base', value: value } }];\n",
+        "options": {}
+      },
+      "id": "9b04a7bf-51dc-48c4-80fc-203353d3ca58",
+      "name": "Decode & Compare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c2-if-0001",
+              "leftValue": "={{ $json.changesFound }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "873ae889-5ae3-477b-aa31-8b137afa0885",
+      "name": "Value Changed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "da21b30c-4c27-4957-9e93-cfb70ca587d7",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "bab475e2-71d7-4ef8-b03a-30217ae3fc2e",
+      "name": "No Change",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Contract Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Contract Read": {
+      "main": [
+        [
+          {
+            "node": "Decode & Compare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decode & Compare": {
+      "main": [
+        [
+          {
+            "node": "Value Changed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Value Changed?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
