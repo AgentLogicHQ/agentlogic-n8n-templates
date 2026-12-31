@@ -1,0 +1,173 @@
+{
+  "name": "Stack Lookup",
+  "nodes": [
+    {
+      "id": "00185152-0000-4000-8000-000000185152",
+      "name": "Sticky Note — Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Stack Lookup\n\n**Setup**\n1. Open **Config — EDIT ME** and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `stack-lookup`\n- Body: `{ \"url\": \"https://example.com\" }`\n\n**Route:** GET /stack on the Site Intel API.\n**Cost:** US$0.02 per call.",
+        "height": 420,
+        "width": 560
+      },
+      "position": [
+        -700,
+        -160
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "00000411-0000-4000-8000-000000000411",
+      "name": "Webhook — Stack Lookup",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "stack-lookup",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "00000412-0000-4000-8000-000000000412"
+    },
+    {
+      "id": "00000413-0000-4000-8000-000000000413",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0000001-0000-4000-8000-000000000001",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "00000414-0000-4000-8000-000000000414",
+      "name": "GET /stack",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "url": "=https://site-intel-api.agentlogic.workers.dev/stack?url={{ encodeURIComponent($('Config — EDIT ME').first().json.url || '') }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "00000415-0000-4000-8000-000000000415",
+      "name": "Format Result",
+      "parameters": {
+        "jsCode": "const cfg = $('Config \\u2014 EDIT ME').first().json;\nconst url = cfg.url || '';\nconst resp = $input.first().json || {};\n// Source (site-intel src/intel.js stackDetect / detectStack): platforms,\n// analytics and libraries are arrays of objects carrying at least a name;\n// libraries also carry version (may be null). server is an object\n// {server, poweredBy, hosting[]}. The ok:false failure shape carries\n// only {ok, url, error, durationMs} (plus finalUrl/httpStatus when the\n// page was reached), and platform is null when nothing is detected.\nconst names = (arr) => (Array.isArray(arr) ? arr.map((x) => x && x.name).filter(Boolean) : []);\nconst libraries = (Array.isArray(resp.libraries) ? resp.libraries : []).map((l) => ({\n  name: (l && l.name) || null,\n  version: l && l.version !== undefined ? l.version : null,\n  label: ((l && l.name) || 'unknown') + (l && l.version ? '@' + l.version : ''),\n}));\nconst server = resp.server && typeof resp.server === 'object' ? resp.server : null;\nconst platform = resp.platform !== undefined ? resp.platform : null;\nlet summary;\nif (resp.ok === false) {\n  summary = 'Stack lookup for ' + url + ' failed: ' + (resp.error || 'unknown error');\n} else {\n  const bits = [];\n  bits.push('platform: ' + (platform || 'none detected'));\n  if (names(resp.analytics).length) bits.push('analytics: ' + names(resp.analytics).join(', '));\n  if (libraries.length) bits.push('libraries: ' + libraries.map((l) => l.label).join(', '));\n  if (server && server.hosting && server.hosting.length) bits.push('hosting: ' + server.hosting.join(', '));\n  summary = url + ' \\u2014 ' + bits.join('; ') + '.';\n}\nreturn [{ json: {\n  url: resp.url || url,\n  ok: resp.ok !== false,\n  finalUrl: resp.finalUrl !== undefined ? resp.finalUrl : null,\n  httpStatus: resp.httpStatus !== undefined ? resp.httpStatus : null,\n  platform,\n  platforms: names(resp.platforms),\n  analytics: names(resp.analytics),\n  libraries,\n  server: server ? (server.server !== undefined ? server.server : null) : null,\n  poweredBy: server ? (server.poweredBy !== undefined ? server.poweredBy : null) : null,\n  hosting: server && Array.isArray(server.hosting) ? server.hosting : [],\n  summary,\n  error: resp.error || null,\n  stackResponse: resp,\n} }];\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        560,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000416-0000-4000-8000-000000000416",
+      "name": "Respond to Webhook",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        800,
+        0
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "connections": {
+    "Webhook — Stack Lookup": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /stack",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /stack": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Format Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Format Result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond to Webhook",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
