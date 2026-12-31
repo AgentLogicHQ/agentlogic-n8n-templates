@@ -1,0 +1,243 @@
+{
+  "name": "AgentLogic — Headline Digest",
+  "nodes": [
+    {
+      "id": "a4111111-1111-4111-8111-111111111101",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "content": "## AgentLogic — Headline Digest\n\nOne digest a day: for every page in Config, its title plus the first `snippetChars` characters of its extracted text.\n\n### Setup (5 minutes)\n1. Open **Config — EDIT ME** and replace every placeholder:\n   - `apiKey` — your own AgentLogic API key (`al1_<keyId>_<secret>`). It goes in the `X-API-Key` header, bypasses the x402 payment challenge, and counts against your key's monthly quota. The same key covers Chain Data and Fetch + Extract. Never share a real key in a shared/exported workflow.\n   - `urls` — page URLs, comma- or newline-separated. One `/extract` call per URL.\n   - `snippetChars` — how many characters of extracted text to include per page. Default `300`.\n   - `alertWebhookUrl` — a Discord/Slack (or similar) incoming webhook URL that accepts `{\"text\": \"...\"}`.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n### Cost\nUS$0.005 per URL per run (`/extract`). 4 URLs = **US$0.02/run**.\n\n### Honest notes\n- A page that fails to extract is listed as \"could not extract\" and the run continues — the Extract Page node is set to continue on error, and the digest treats `ok: false`, an `error` field, or empty `contentText` as a failed extraction.\n- This digest always sends, every run. There is no baseline and no change detection (for change alerts, see the Web Page Change Monitor template).\n- Core n8n nodes only. No custom or community packages.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "a4111111-1111-4111-8111-111111111102",
+      "name": "Schedule Trigger — Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a4111111-1111-4111-8111-111111111103",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-h-api-key",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "cfg-h-urls",
+              "name": "urls",
+              "value": "https://example.com/, https://example.com/pricing",
+              "type": "string"
+            },
+            {
+              "id": "cfg-h-snippet-chars",
+              "name": "snippetChars",
+              "value": 300,
+              "type": "number"
+            },
+            {
+              "id": "cfg-h-alert-webhook-url",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/incoming-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4111111-1111-4111-8111-111111111104",
+      "name": "Split URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst urls = String(cfg.urls || '')\n  .split(/[\\n,]+/)\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (urls.length === 0) {\n  throw new Error('Config — EDIT ME: urls is empty. Add at least one page URL (comma- or newline-separated).');\n}\n\nconst snippetChars = Number(cfg.snippetChars ?? 300);\n\nreturn urls.map((targetUrl) => ({\n  json: {\n    targetUrl,\n    snippetChars: Number.isFinite(snippetChars) && snippetChars > 0 ? snippetChars : 300,\n    apiKey: cfg.apiKey,\n    alertWebhookUrl: cfg.alertWebhookUrl,\n  },\n}));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "a4111111-1111-4111-8111-111111111105",
+      "name": "Extract Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://fetch-extract-api.agentlogic.workers.dev/extract",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json.targetUrl }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a4111111-1111-4111-8111-111111111106",
+      "name": "Build Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config — EDIT ME').first().json;\nconst alertWebhookUrl = cfg.alertWebhookUrl || '';\nconst snippetChars = Number(cfg.snippetChars ?? 300) > 0 ? Number(cfg.snippetChars ?? 300) : 300;\n\n// Pair each /extract response with its source URL by item order: a\n// failed extraction may return no URL fields at all, the split list\n// always has them.\nlet splitItems = [];\ntry {\n  splitItems = $('Split URLs').all().map((i) => i.json || {});\n} catch (e) {\n  splitItems = [];\n}\nconst results = $input.all();\n\nconst lines = [];\nlines.push('AgentLogic — Headline Digest');\nlines.push(results.length + (results.length === 1 ? ' page' : ' pages') + ' · first ' + snippetChars + ' characters of extracted text per page');\nlines.push('');\n\nresults.forEach((item, idx) => {\n  const d = item.json || {};\n  const sourceUrl = (splitItems[idx] && splitItems[idx].targetUrl) || d.finalUrl || d.url || 'unknown URL';\n  const failed = d.ok === false || (d.error !== undefined && d.error !== null) ||\n    typeof d.contentText !== 'string' || d.contentText.trim().length === 0;\n\n  lines.push('— ' + sourceUrl + ' —');\n  if (failed) {\n    lines.push('could not extract');\n    lines.push('');\n    return;\n  }\n  lines.push('Title: ' + (d.title || '(untitled page)'));\n  const text = d.contentText.trim();\n  lines.push(text.length > snippetChars ? text.slice(0, snippetChars) + '…' : text);\n  lines.push('');\n});\n\nreturn [{ json: { alertText: lines.join('\\n').trim(), alertWebhookUrl } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "a4111111-1111-4111-8111-111111111107",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alertText }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger — Daily": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Split URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split URLs": {
+      "main": [
+        [
+          {
+            "node": "Extract Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Page": {
+      "main": [
+        [
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
