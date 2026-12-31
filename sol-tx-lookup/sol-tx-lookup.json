@@ -1,0 +1,289 @@
+{
+  "name": "Solana Transaction Lookup \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Solana Transaction Lookup \u2014 AgentLogic Chain Data\n\nWebhook-triggered one-shot lookup. POST JSON to the webhook; the workflow validates the input, calls the AgentLogic API once with your key, and responds with a normalized JSON result plus a plain-text summary.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and set your own AgentLogic API key (`al1_...`). It goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it to register the production webhook URL.\n\n**Cost:** see README.md.\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "a30d0a4d-9014-438a-bb67-fce6fead1c4c",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agentlogic-sol-tx",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b6d8e1e9-f1e1-49e8-9454-181dcb8717db",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bf1bbd63-6ca0-472e-95c8-1d2bba019946",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f0a7c5b9-486b-4700-b89a-f6656601ee57",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __pairs = (obj) => Object.keys(obj).map((k) => [k, obj[k]]);\nconst __qs = (pairs) => pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');\nconst rawInput = $('Webhook').first().json || {};\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst signature = String(input.signature || '').trim();\nconst fail = (msg) => [{ json: { ok: false, error: msg } }];\nif (!/^[1-9A-HJ-NP-Za-km-z]{43,88}$/.test(signature)) return fail('Missing or invalid \"signature\": send a base58 Solana transaction signature.');\nconst url = 'https://chain-data-api.agentlogic.workers.dev/sol-tx?' + __qs(__pairs({ signature }));\nreturn [{ json: { ok: true, url } }];",
+        "options": {}
+      },
+      "id": "e583ceea-3275-4353-8f0b-5bef5ada3321",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c87deb58-9d55-4cc6-b18e-5986dab5e09f",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "1a85c15d-0d62-4be2-8c65-a2491dff5380",
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "19dd516a-28be-4c9a-9e93-c6d8677fc3e1",
+      "name": "Call SOL Transaction",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst data = $input.first().json || {};\nconst feeSol = data.feeLamports != null ? (data.feeLamports / 1000000000) : null;\nconst text = ['AgentLogic \u2014 Solana Transaction',\n  'Signature: ' + (data.signature || 'unknown'),\n  'Found: ' + (data.found ? 'yes' : 'no'),\n  'Status: ' + (data.status || 'unknown') + (data.confirmationStatus ? ' (' + data.confirmationStatus + ')' : ''),\n  'Slot: ' + (data.slot != null ? data.slot : 'unknown'),\n  'Block time (UTC): ' + (data.blockTimeUtc || 'unknown'),\n  'Fee: ' + (feeSol != null ? feeSol + ' SOL' : 'unknown'),\n  'Error: ' + (data.err ? JSON.stringify(data.err) : 'none')].join('\\n');\nreturn [{ json: { ok: data.ok !== false, found: !!data.found, status: data.status || null, text } }];",
+        "options": {}
+      },
+      "id": "edfffef5-56b6-4b8a-802a-2ae7bb4943fa",
+      "name": "Normalize Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "3d578fae-1f9a-47b1-824b-c8337d8aab61",
+      "name": "Respond \u2014 Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: false, error: $input.first().json.error || 'invalid input' } }];",
+        "options": {}
+      },
+      "id": "3b2fb267-ff19-448a-b456-00c244b9107d",
+      "name": "Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "8d538d1b-38f6-4b97-a90f-3fff25a9119e",
+      "name": "Respond \u2014 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Call SOL Transaction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call SOL Transaction": {
+      "main": [
+        [
+          {
+            "node": "Normalize Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Result": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
