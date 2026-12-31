@@ -1,0 +1,236 @@
+{
+  "name": "AgentLogic — Multichain Health Digest",
+  "nodes": [
+    {
+      "id": "a3111111-1111-4111-8111-111111111101",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "content": "## AgentLogic — Multichain Health Digest\n\nOne digest a day with the latest block for every chain in Config, with any chain whose block has not advanced since the last run flagged at the top.\n\n### Setup (5 minutes)\n1. Open **Config — EDIT ME** and replace every placeholder:\n   - `apiKey` — your own AgentLogic API key (`al1_<keyId>_<secret>`). It goes in the `X-API-Key` header, bypasses the x402 payment challenge, and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n   - `chains` — comma-separated chain names. Only these are supported: `base`, `ethereum`, `polygon`, `arbitrum`, `optimism`. One `/block` call per chain; an unknown name fails the run with the supported list in the error.\n   - `alertWebhookUrl` — a Discord/Slack (or similar) incoming webhook URL that accepts `{\"text\": \"...\"}`.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n### Cost\nUS$0.001 per chain per run (`/block`). All five chains = **US$0.005/run**.\n\n### Honest notes\n- The digest always sends, every run. Only the stall comparison uses stored state: the **first run** stores the baseline block numbers and sends the digest with no stall flags.\n- A chain that cannot be read is listed as \"could not read\" and does not overwrite its stored baseline.\n- Core n8n nodes only. No custom or community packages.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "a3111111-1111-4111-8111-111111111102",
+      "name": "Schedule Trigger — Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a3111111-1111-4111-8111-111111111103",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-m-api-key",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "cfg-m-chains",
+              "name": "chains",
+              "value": "base, ethereum, polygon, arbitrum, optimism",
+              "type": "string"
+            },
+            {
+              "id": "cfg-m-alert-webhook-url",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/incoming-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a3111111-1111-4111-8111-111111111104",
+      "name": "Split Chains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst SUPPORTED = ['base', 'ethereum', 'polygon', 'arbitrum', 'optimism'];\nconst chains = String(cfg.chains || '')\n  .split(',')\n  .map((s) => s.trim().toLowerCase())\n  .filter(Boolean);\n\nif (chains.length === 0) {\n  throw new Error('Config — EDIT ME: chains is empty. Add at least one comma-separated chain name.');\n}\nfor (const c of chains) {\n  if (!SUPPORTED.includes(c)) {\n    throw new Error('Config — EDIT ME: unknown chain \"' + c + '\". Supported chains: ' + SUPPORTED.join(', ') + '.');\n  }\n}\n\nreturn chains.map((chain) => ({\n  json: {\n    chain,\n    apiKey: cfg.apiKey,\n    alertWebhookUrl: cfg.alertWebhookUrl,\n  },\n}));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "a3111111-1111-4111-8111-111111111105",
+      "name": "Get Latest Block",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/block",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "chain",
+              "value": "={{ $json.chain }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "a3111111-1111-4111-8111-111111111106",
+      "name": "Build Digest & Check Stalls",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config — EDIT ME').first().json;\nconst alertWebhookUrl = cfg.alertWebhookUrl || '';\n\n// Pair each /block response with its chain by item order: an error\n// response does not reliably carry the chain name, the split list does.\nlet splitItems = [];\ntry {\n  splitItems = $('Split Chains').all().map((i) => i.json || {});\n} catch (e) {\n  splitItems = [];\n}\nconst results = $input.all();\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.multichainHealthBlocks || null;\nconst current = {};\nconst rows = [];\nconst stalled = [];\n\nresults.forEach((item, idx) => {\n  const d = item.json || {};\n  const chain = d.chain || (splitItems[idx] && splitItems[idx].chain) || 'unknown chain';\n  if (d.ok === false || typeof d.number !== 'number') {\n    rows.push({ chain, ok: false, error: d.error || 'no block number in response' });\n    return;\n  }\n  current[chain] = d.number;\n  if (prev && prev[chain] !== undefined && d.number <= prev[chain]) {\n    stalled.push(chain + ' (block ' + d.number + ', same as last run)');\n  }\n  rows.push({ chain, ok: true, d });\n});\n\nstore.multichainHealthBlocks = Object.assign({}, prev || {}, current);\n\nconst lines = [];\nlines.push('AgentLogic — Multichain Health Digest');\nif (stalled.length > 0) {\n  lines.push('STALLED CHAINS — block has NOT advanced since the last run:');\n  for (const s of stalled) lines.push('- ' + s);\n  lines.push('');\n}\nif (!prev) {\n  lines.push('First run: baseline stored. Stall flags start on the next run.');\n  lines.push('');\n}\nfor (const row of rows) {\n  if (!row.ok) {\n    lines.push(row.chain + ': could not read — ' + row.error);\n  } else {\n    const d = row.d;\n    let line = row.chain + ': block ' + d.number + ' · ' + d.transactionCount + ' txs · ' + (d.timestampIso || '');\n    if (d.baseFeePerGasWei !== null && d.baseFeePerGasWei !== undefined) {\n      line += ' · base fee ' + d.baseFeePerGasWei + ' wei';\n    }\n    lines.push(line);\n  }\n}\n\nreturn [{ json: { alertText: lines.join('\\n').trim(), alertWebhookUrl, stalledChains: stalled } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "a3111111-1111-4111-8111-111111111107",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alertText }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger — Daily": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Split Chains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Chains": {
+      "main": [
+        [
+          {
+            "node": "Get Latest Block",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Latest Block": {
+      "main": [
+        [
+          {
+            "node": "Build Digest & Check Stalls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest & Check Stalls": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
