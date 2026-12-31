@@ -1,0 +1,302 @@
+{
+  "name": "BTC Wallet Watch — AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## BTC Wallet Watch — AgentLogic Chain Data\n\n**Setup**\n1. Open **Config — EDIT ME** and fill in every field (your own AgentLogic API key, Bitcoin address, transaction window, alert webhook).\n2. Leave the API key as the Config value only — no credentials are stored in this workflow.\n3. Activate the workflow. The **first run only stores a baseline** and sends no alert.\n4. Later runs alert only when the confirmed or unconfirmed balance changes, or a transaction appears that was not in the previous run's transaction window.\n\n**Cost:** US$0.004 per run (US$0.002 /btc-balance + US$0.002 /btc-txs).\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "f3956fc9-6f44-4d93-8843-86f270d53ac8",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "4250df09-3650-4f99-a1ae-4312a297462e",
+      "name": "Schedule — Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "32a1f8d1-4944-49dd-b0ce-032beea86b0b",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "402f8730-683d-4aa2-a323-59de066d55ec",
+              "name": "walletAddress",
+              "value": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+              "type": "string"
+            },
+            {
+              "id": "765ca811-67e9-4f4c-8650-f5c2c2648e45",
+              "name": "txLimit",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "640e17d3-e8d4-4e64-9a89-5eda8239155e",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "bf8e3b72-1b85-4dc0-853c-8ba8c7345e66",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/btc-balance?address=' + $('Config — EDIT ME').first().json.walletAddress }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f20e8984-fc50-4568-8483-df7a7438b637",
+      "name": "Get BTC Balance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/btc-txs?address=' + $('Config — EDIT ME').first().json.walletAddress + '&limit=' + ($('Config — EDIT ME').first().json.txLimit || 10) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d37fedfe-4131-47c2-93c9-ff9df8b53a61",
+      "name": "Get BTC Transactions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Compare & Build Alert\n// Compares this run's /btc-balance and /btc-txs results with the snapshot\n// stored in workflow static data. Balance figures are compared as the\n// API's satoshi strings (exact integer compare, no float rounding).\nconst config = $('Config — EDIT ME').first().json;\n\nconst bal = $('Get BTC Balance').first().json || {};\nconst balanceSats = bal.balanceSats !== undefined && bal.balanceSats !== null ? String(bal.balanceSats) : null;\nconst unconfirmedSats = bal.unconfirmedSats !== undefined && bal.unconfirmedSats !== null ? String(bal.unconfirmedSats) : null;\n\nlet transactions = [];\ntry {\n  const raw = $('Get BTC Transactions').first().json;\n  if (raw && Array.isArray(raw.transactions)) transactions = raw.transactions;\n} catch (e) { transactions = []; }\nconst txids = transactions.map((t) => t.txid).filter(Boolean);\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.btcWalletWatch || null;\n\nconst snapshot = { balanceSats: balanceSats, unconfirmedSats: unconfirmedSats, seenTxids: txids, txCount: bal.txCount !== undefined ? bal.txCount : null };\n\n// First run: store the baseline and send no alert.\nif (!prev) {\n  store.btcWalletWatch = snapshot;\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress, note: 'Baseline stored on first run; no alert sent.' } }];\n}\n\nconst changes = [];\n\nif (balanceSats !== null && prev.balanceSats !== null && prev.balanceSats !== undefined && balanceSats !== prev.balanceSats) {\n  changes.push('Confirmed balance changed: ' + prev.balanceSats + ' -> ' + balanceSats + ' sats (' + (bal.balance || '?') + ' BTC now).');\n}\nif (unconfirmedSats !== null && prev.unconfirmedSats !== null && prev.unconfirmedSats !== undefined && unconfirmedSats !== prev.unconfirmedSats) {\n  changes.push('Unconfirmed (mempool) balance changed: ' + prev.unconfirmedSats + ' -> ' + unconfirmedSats + ' sats (' + (bal.unconfirmedBalance || '?') + ' BTC now).');\n}\n\nconst seen = new Set(Array.isArray(prev.seenTxids) ? prev.seenTxids : []);\nconst newTxs = transactions.filter((t) => t.txid && !seen.has(t.txid));\nfor (const t of newTxs) {\n  changes.push(\n    'New transaction ' + t.txid +\n    ': net ' + (t.net !== null && t.net !== undefined ? t.net + ' BTC (' + t.netSats + ' sats)' : 'n/a (coinbase input, net not derivable)') +\n    ', in ' + (t.valueIn !== null && t.valueIn !== undefined ? t.valueIn + ' BTC' : 'n/a') +\n    ', out ' + (t.valueOut !== undefined ? t.valueOut + ' BTC' : '?') +\n    (t.confirmed ? ' (confirmed, block ' + (t.blockHeight !== null && t.blockHeight !== undefined ? t.blockHeight : '?') + ')' : ' (unconfirmed)') + '.'\n  );\n}\n\nstore.btcWalletWatch = snapshot;\n\nif (changes.length === 0) {\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress } }];\n}\n\nconst alertText = 'BTC Wallet Watch alert for ' + config.walletAddress + ':\\n- ' + changes.join('\\n- ');\nreturn [{ json: { changesFound: true, alertText: alertText, walletAddress: config.walletAddress, newTransactionCount: newTxs.length } }];\n",
+        "options": {}
+      },
+      "id": "56fa7f88-0dc3-4a8e-8b1d-30220fc89281",
+      "name": "Compare & Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e2d32f8c-f881-46f3-a1cb-9f05070be137",
+              "leftValue": "={{ $json.changesFound }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "b320024d-a17a-4841-a797-b93e738f7519",
+      "name": "Changes Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config — EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b174f82f-db44-4791-a0da-7e3ae478fac0",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d6a81581-dfdb-42e7-8901-6388e4817c32",
+      "name": "No Change",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule — Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get BTC Balance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get BTC Balance": {
+      "main": [
+        [
+          {
+            "node": "Get BTC Transactions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get BTC Transactions": {
+      "main": [
+        [
+          {
+            "node": "Compare & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare & Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Changes Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Changes Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
