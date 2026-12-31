@@ -1,0 +1,295 @@
+{
+  "name": "Token Prices Lookup \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Token Prices Lookup \u2014 AgentLogic Chain Data\n\nWebhook-triggered one-shot lookup. POST JSON to the webhook; the workflow validates the input, calls the AgentLogic API once with your key, and responds with a normalized JSON result plus a plain-text summary.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and set your own AgentLogic API key (`al1_...`). It goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it to register the production webhook URL.\n\n**Cost:** see README.md.\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "39510c9c-d00b-426d-9b02-a658d68d5962",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agentlogic-token-prices",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0db8a6ec-2e0a-469d-b983-22bc147a867c",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "39409753-2dd9-4648-b126-fe947a8ac21e",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "a48dd01a-b44f-465d-91fc-ca527f601e52",
+              "name": "defaultChain",
+              "value": "ethereum",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b452c064-cd94-40a8-ae28-44187c55df47",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __pairs = (obj) => Object.keys(obj).map((k) => [k, obj[k]]);\nconst __qs = (pairs) => pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');\nconst rawInput = $('Webhook').first().json || {};\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst chain = String(input.chain || cfg.defaultChain || 'ethereum').trim().toLowerCase();\nconst supported = ['base', 'ethereum', 'polygon', 'arbitrum', 'optimism'];\nconst fail = (msg) => [{ json: { ok: false, error: msg } }];\nlet tokens = input.tokens != null ? input.tokens : input.addresses;\nif (Array.isArray(tokens)) tokens = tokens.join(',');\ntokens = String(tokens || '').split(',').map((t) => t.trim()).filter(Boolean);\nif (!tokens.length) return fail('Missing \"tokens\": send 1 to 5 ERC-20 contract addresses, comma-separated or as a JSON array.');\nif (tokens.length > 5) return fail('Too many tokens: /token-prices accepts at most 5 addresses per call.');\nfor (const t of tokens) { if (!/^0x[0-9a-fA-F]{40}$/.test(t)) return fail('Invalid token address: \"' + t + '\".'); }\nif (!supported.includes(chain)) return fail('Unsupported \"chain\": \"' + chain + '\". Supported chains: ' + supported.join(', ') + '.');\nconst url = 'https://chain-data-api.agentlogic.workers.dev/token-prices?' + __qs(__pairs({ tokens: tokens.join(','), chain }));\nreturn [{ json: { ok: true, url } }];",
+        "options": {}
+      },
+      "id": "6106154c-3963-4254-af8f-445f63adba6a",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4c70f96a-ba75-4e59-bd13-462ab3f6510c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "1e135830-4981-40ff-b6f5-5921490798fb",
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "22db08ba-2930-4022-b6b7-3e2960a836ea",
+      "name": "Call Token Prices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst data = $input.first().json || {};\nconst prices = Array.isArray(data.prices) ? data.prices : [];\nconst lines = prices.map((r) => {\n  if (!r) return '- unknown token: no result returned';\n  if (r.found === false || r.priceUsd == null) return '- ' + (r.token || 'unknown') + ': no price found' + (r.note ? ' (' + r.note + ')' : '');\n  return '- ' + (r.token || 'unknown') + ': $' + r.priceUsd + (r.source ? ' [' + r.source + ']' : '');\n});\nconst text = ['AgentLogic \u2014 Token Prices',\n  'Chain: ' + (data.chain || 'unknown') + ' (chainId ' + (data.chainId != null ? data.chainId : 'unknown') + ')',\n  ...(lines.length ? lines : ['- no results returned'])].join('\\n');\nreturn [{ json: { ok: data.ok !== false, count: prices.length, text, prices } }];",
+        "options": {}
+      },
+      "id": "d943b363-f912-4355-915a-46b66c9093f2",
+      "name": "Normalize Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "fdfbcadc-455f-44fb-9d7a-bb71708098b3",
+      "name": "Respond \u2014 Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: false, error: $input.first().json.error || 'invalid input' } }];",
+        "options": {}
+      },
+      "id": "98b91c74-c531-430f-860a-aa18ce902ba3",
+      "name": "Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "6bfebf49-ec21-4257-9f27-61b336ef41be",
+      "name": "Respond \u2014 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Call Token Prices",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Token Prices": {
+      "main": [
+        [
+          {
+            "node": "Normalize Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Result": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
