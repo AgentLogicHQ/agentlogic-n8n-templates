@@ -1,0 +1,345 @@
+{
+  "name": "AgentLogic — Structured Page Extractor",
+  "nodes": [
+    {
+      "id": "c3444444-4444-4444-8444-444444444401",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        -120
+      ],
+      "parameters": {
+        "content": "## AgentLogic — Structured Page Extractor\n\nWebhook-triggered: POST a URL, get the page back as structured JSON from Fetch + Extract `/extract`. Optionally forwards the extracted JSON to another endpoint.\n\n### Setup (5 minutes)\n1. Open **Config — EDIT ME**:\n   - `apiKey` — your own AgentLogic API key (`al1_...`), sent as the `X-API-Key` header. Never share a real key in a shared/exported workflow.\n   - `defaultForwardUrl` — OPTIONAL default forward endpoint. Leave empty to return the extracted JSON as the webhook response. A `forwardUrl` in the webhook payload overrides this value for that call.\n2. Activate the workflow, then POST to the webhook.\n\n### Webhook\n- Method: POST · Path: `structured-page-extract`\n- Payload: `{ \"url\": \"https://example.com/page\" }`, optionally with `\"forwardUrl\": \"https://your-endpoint.example/ingest\"`.\n\n### Behaviour (branch on whether a forward URL is set)\n- **No forward URL** (neither payload nor Config): the extracted structured JSON is the webhook response.\n- **Forward URL set**: the extracted JSON is POSTed to that URL as the request body, and the webhook response is a small receipt: `{ forwarded: true, forwardUrl, url, title, forwardResponse }`.\n\n### Cost\nUS$0.005 per call (`/extract`). The forward POST is to your own endpoint and costs nothing from AgentLogic.\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 560,
+        "width": 420,
+        "color": 4
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444402",
+      "name": "Webhook — Extract Page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "structured-page-extract",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "c3444444-4444-4444-8444-444444444401"
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444403",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        80,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3444444-4444-4444-8444-444444444403-f0",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "c3444444-4444-4444-8444-444444444403-f1",
+              "name": "defaultForwardUrl",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444404",
+      "name": "Prepare Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst body = input.body && typeof input.body === 'object' ? input.body : input;\n\nconst targetUrl = body.url || input.url || '';\nif (!targetUrl || typeof targetUrl !== 'string') {\n  throw new Error('Payload must include a \"url\" string: { \"url\": \"https://example.com/page\" }');\n}\n\n// Payload forwardUrl wins; Config forwardUrl is the default; empty\n// string anywhere means \"not set\".\nconst forwardUrl = String(body.forwardUrl || input.forwardUrl || '').trim();\n\nreturn [{ json: {\n  targetUrl,\n  forwardUrl,\n  apiKey: input.apiKey,\n} }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444405",
+      "name": "GET /extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://fetch-extract-api.agentlogic.workers.dev/extract",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json.targetUrl }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444406",
+      "name": "Build Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config — EDIT ME').first().json;\nconst prep = $('Prepare Request').first().json || {};\nconst d = $input.first().json || {};\n\n// Forward URL resolution: payload first, Config default second.\nconst forwardUrl = String(prep.forwardUrl || cfg.defaultForwardUrl || '').trim();\nconst shouldForward = forwardUrl.length > 0;\n\nconst extracted = {\n  ok: d.ok === true,\n  url: d.url ?? prep.targetUrl ?? null,\n  finalUrl: d.finalUrl ?? null,\n  httpStatus: d.httpStatus ?? null,\n  title: d.title ?? null,\n  description: d.description ?? null,\n  language: d.language ?? null,\n  headings: Array.isArray(d.headings) ? d.headings : [],\n  contentText: d.contentText ?? null,\n  links: d.links || { internal: [], external: [] },\n  contact: d.contact || { emails: [], forms: [] },\n  structuredData: Array.isArray(d.structuredData) ? d.structuredData : [],\n  tokenBudget: d.tokenBudget || null,\n  wordCount: typeof d.wordCount === 'number' ? d.wordCount : 0,\n};\nif (d.error) extracted.error = d.error;\n\nreturn [{ json: { shouldForward, forwardUrl, extracted } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444407",
+      "name": "Forward Set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3444444-4444-4444-8444-444444444407-cond",
+              "leftValue": "={{ $json.shouldForward }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444408",
+      "name": "Forward Extracted JSON",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.forwardUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.extracted) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444409",
+      "name": "Build Forward Receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "const built = $('Build Result').first().json || {};\nconst fwd = $input.first().json || {};\nreturn [{ json: {\n  forwarded: true,\n  forwardUrl: built.forwardUrl,\n  url: built.extracted ? built.extracted.url : null,\n  title: built.extracted ? built.extracted.title : null,\n  forwardResponse: fwd,\n} }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444410",
+      "name": "Respond — Forward Receipt",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1740,
+        -120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "c3444444-4444-4444-8444-444444444411",
+      "name": "Respond — Extracted JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1280,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.extracted }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — Extract Page": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Prepare Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Request": {
+      "main": [
+        [
+          {
+            "node": "GET /extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /extract": {
+      "main": [
+        [
+          {
+            "node": "Build Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Result": {
+      "main": [
+        [
+          {
+            "node": "Forward Set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward Set?": {
+      "main": [
+        [
+          {
+            "node": "Forward Extracted JSON",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Extracted JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward Extracted JSON": {
+      "main": [
+        [
+          {
+            "node": "Build Forward Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Forward Receipt": {
+      "main": [
+        [
+          {
+            "node": "Respond — Forward Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
