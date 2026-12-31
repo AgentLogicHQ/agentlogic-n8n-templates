@@ -1,0 +1,302 @@
+{
+  "connections": {
+    "Webhook — Pay Preflight Check": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Preflight Query",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build Preflight Query": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /pay-preflight",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /pay-preflight": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Interpret Preflight",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Interpret Preflight": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Go?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Go?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "No-Go Output",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Go Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Go",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "No-Go Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — No-Go",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "name": "Pay Preflight Guard",
+  "nodes": [
+    {
+      "id": "e0a983f0-63a5-5abe-9f38-ec2917f8cec1",
+      "name": "Sticky Note — Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Pay Preflight Guard\n\n**Setup**\n1. Open the **Config — EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `pay-preflight-check`\n- Expected JSON payload (caller-supplied challenge):\n```json\n{\n  \"wallet\": \"0x<buyer wallet>\",\n  \"network\": \"eip155:8453\",\n  \"asset\": \"0x<USDC contract>\",\n  \"amount\": \"2000\",\n  \"payTo\": \"0x<recipient>\"\n}\n```\n`wallet` is always required. Then supply EITHER `seller` (a seller URL whose unpaid 402 challenge the API fetches) OR all four explicit challenge fields (`network`, `asset`, `amount` in raw units, `payTo`). `nonce` is optional; when supplied, its on-chain authorizationState is checked.\n\n**Decision:** `go` only when the API verdict is `ready`. `not_ready`, `indeterminate` and `unsupported` all route to `no-go`. Hard failures land in `reasons`; reads that could not be determined land in `warnings`.\n\n**Cost:** US$0.002 per /pay-preflight call. This workflow never pays anything; it only reads.",
+        "height": 560,
+        "width": 420
+      },
+      "position": [
+        -640,
+        -120
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "561aa510-02be-5daa-8306-039911b67ac4",
+      "name": "Webhook — Pay Preflight Check",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "pay-preflight-check",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "4744fbce-d046-501b-b01d-4a6c152221e9"
+    },
+    {
+      "id": "d3f9752f-e83d-5388-897f-7560af801475",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0b8a144-37fa-51c7-8d11-be0dd9f1241f",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "9ac456a1-1c67-5a55-a736-0e77a0ca76f8",
+      "name": "Build Preflight Query",
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('wallet', input.wallet || '');\nif (input.seller) {\n  params.set('seller', String(input.seller));\n} else {\n  if (input.network) params.set('network', String(input.network));\n  if (input.asset) params.set('asset', String(input.asset));\n  if (input.amount !== undefined && input.amount !== null && input.amount !== '') params.set('amount', String(input.amount));\n  if (input.payTo) params.set('payTo', String(input.payTo));\n}\nif (input.nonce) params.set('nonce', String(input.nonce));\nreturn [{ json: { ...input, preflightQueryString: params.toString() } }];"
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "aa2ba15d-3699-5c72-9fe1-3b6668d172c4",
+      "name": "GET /pay-preflight",
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "=https://chain-data-api.agentlogic.workers.dev/pay-preflight?{{ $json.preflightQueryString }}"
+      },
+      "position": [
+        560,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "c628a90a-c1c3-5772-bfbd-238e171a5681",
+      "name": "Interpret Preflight",
+      "parameters": {
+        "jsCode": "const pf = $input.first().json;\nconst checks = pf.checks || {};\nconst verdict = pf.verdict || 'indeterminate';\nconst decision = verdict === 'ready' ? 'go' : 'no-go';\nconst failingFields = Array.isArray(pf.failing_fields) ? pf.failing_fields : [];\nconst inconclusiveReads = Array.isArray(pf.inconclusive_reads) ? pf.inconclusive_reads : [];\nconst reasons = [];\nconst warnings = [];\nfor (const field of failingFields) {\n  if (field === 'balance') {\n    const b = checks.balance || {};\n    reasons.push('Balance: wallet USDC balance ' + (b.balance ?? 'unknown') + ' (raw ' + (b.balance_raw ?? 'unknown') + ') is below the required raw amount ' + (b.required_raw ?? 'unknown') + (b.shortfall_raw ? ' (shortfall_raw: ' + b.shortfall_raw + ')' : '') + '.');\n  } else if (field === 'nonce') {\n    const n = checks.nonce || {};\n    reasons.push(n.warning || 'Nonce: the supplied authorization nonce is already consumed on-chain.');\n  } else if (field === 'facilitator') {\n    reasons.push('Facilitator: the facilitator probe status is \"unreachable\".');\n  } else {\n    reasons.push('Failing field: ' + field + '.');\n  }\n}\nif (verdict === 'unsupported' && checks.support && checks.support.reason) reasons.push(checks.support.reason);\nif (pf.challenge_error) reasons.push('Challenge: ' + pf.challenge_error);\nfor (const read of inconclusiveReads) {\n  if (read === 'balance' && checks.balance && checks.balance.error) warnings.push('Inconclusive read \"balance\": ' + checks.balance.error);\n  else if (read === 'nonce' && checks.nonce && checks.nonce.error) warnings.push('Inconclusive read \"nonce\": ' + checks.nonce.error);\n  else if (read === 'facilitator' && checks.facilitator && checks.facilitator.reason) warnings.push('Inconclusive read \"facilitator\": ' + checks.facilitator.reason);\n  else if (read === 'challenge_fetch' && pf.challenge_error) warnings.push('Inconclusive read \"challenge_fetch\": ' + pf.challenge_error);\n  else warnings.push('Inconclusive read: ' + read + '.');\n}\nif (checks.nonce && checks.nonce.status === 'not_checked' && checks.nonce.reason) warnings.push('Nonce not checked: ' + checks.nonce.reason);\nif (checks.freshness && checks.freshness.label === 'unverifiable' && checks.freshness.note) warnings.push('Freshness: ' + checks.freshness.note);\nif (decision === 'go') reasons.push('Verdict \"ready\": the support, balance, nonce, facilitator and freshness checks completed with no failing fields and no inconclusive reads.');\nreturn [{ json: { decision, verdict, wallet: pf.wallet || null, challengeSource: pf.challenge_source || null, challenge: pf.challenge || null, failingFields, inconclusiveReads, nonceAlreadyUsed: pf.nonce_already_used ?? null, reasons, warnings, preflightResponse: pf } }];"
+      },
+      "position": [
+        800,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "f892a19c-7508-5cfc-b211-51a96c6bc238",
+      "name": "Go?",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "f212ef9a-d29d-54f9-a7b1-e6b4493bb4be",
+              "leftValue": "={{ $json.decision }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "go"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "position": [
+        1040,
+        0
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2
+    },
+    {
+      "id": "7c06be8f-0074-562a-97a1-d69e2df25f66",
+      "name": "Go Output",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { decision: 'go', verdict: r.verdict, wallet: r.wallet, challengeSource: r.challengeSource, challenge: r.challenge, failingFields: r.failingFields, inconclusiveReads: r.inconclusiveReads, nonceAlreadyUsed: r.nonceAlreadyUsed, reasons: r.reasons, warnings: r.warnings } }];"
+      },
+      "position": [
+        1280,
+        -120
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "a296d8a5-3919-59de-ad5e-c95f144345f4",
+      "name": "No-Go Output",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { decision: 'no-go', verdict: r.verdict, wallet: r.wallet, challengeSource: r.challengeSource, challenge: r.challenge, failingFields: r.failingFields, inconclusiveReads: r.inconclusiveReads, nonceAlreadyUsed: r.nonceAlreadyUsed, reasons: r.reasons, warnings: r.warnings } }];"
+      },
+      "position": [
+        1280,
+        140
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "369d8462-8457-54b1-ad0b-2e5b892803c5",
+      "name": "Respond — Go",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1520,
+        -120
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    },
+    {
+      "id": "79c35a1a-1235-51c1-aa2b-9547fbe4cd15",
+      "name": "Respond — No-Go",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1520,
+        140
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0
+}
