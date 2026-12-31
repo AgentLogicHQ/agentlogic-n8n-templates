@@ -1,0 +1,295 @@
+{
+  "name": "Contract Read Lookup \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Contract Read Lookup \u2014 AgentLogic Chain Data\n\nWebhook-triggered one-shot lookup. POST JSON to the webhook; the workflow validates the input, calls the AgentLogic API once with your key, and responds with a normalized JSON result plus a plain-text summary.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and set your own AgentLogic API key (`al1_...`). It goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it to register the production webhook URL.\n\n**Cost:** see README.md.\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "b2381fb6-102e-4fa7-94ea-a5c996f090ab",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agentlogic-contract-read",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "397f91ce-2575-419c-9d83-a59cf6753d8e",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5cbd7554-d2c7-4705-b83f-f5e6ae498fe9",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "fd811e72-c52b-403d-931e-45ddf7f5b70e",
+              "name": "defaultChain",
+              "value": "ethereum",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b48067b2-048e-4399-ab96-40f6cb1f0b7a",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __pairs = (obj) => Object.keys(obj).map((k) => [k, obj[k]]);\nconst __qs = (pairs) => pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');\nconst rawInput = $('Webhook').first().json || {};\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst address = String(input.address || '').trim();\nconst chain = String(input.chain || cfg.defaultChain || 'ethereum').trim().toLowerCase();\nconst supported = ['base', 'ethereum', 'polygon', 'arbitrum', 'optimism'];\nconst fail = (msg) => [{ json: { ok: false, error: msg } }];\nif (!/^0x[0-9a-fA-F]{40}$/.test(address)) return fail('Missing or invalid \"address\": send the 0x-prefixed contract address.');\nif (!supported.includes(chain)) return fail('Unsupported \"chain\": \"' + chain + '\". Supported chains: ' + supported.join(', ') + '.');\nlet data = String(input.data || '').trim();\nif (!data) {\n  const fn = String(input.fn || input.signature || '').trim();\n  if (!fn) return fail('Missing call: send \"data\" (full calldata hex) or \"fn\" (a function signature like \"totalSupply()\").');\n  let selector = null;\n  try { const w3 = require('web3-utils'); selector = w3.keccak256(fn).slice(0, 10); } catch (e) { selector = null; }\n  if (!selector) return fail('Could not compute the function selector on this n8n build (web3-utils unavailable). Send \"data\" with the full calldata hex instead.');\n  const args = String(input.args || '').trim().replace(/^0x/, '');\n  if (args && !/^[0-9a-fA-F]*$/.test(args)) return fail('Invalid \"args\": send raw ABI-encoded argument hex (no 0x prefix needed).');\n  data = selector + args;\n}\nif (!/^0x[0-9a-fA-F]+$/.test(data)) return fail('Invalid \"data\": send calldata as a 0x-prefixed hex string.');\nconst url = 'https://chain-data-api.agentlogic.workers.dev/contract-read?' + __qs(__pairs({ address, data, chain }));\nreturn [{ json: { ok: true, url } }];",
+        "options": {}
+      },
+      "id": "5c7cd099-9f29-4480-8220-9f841bd198a3",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "037b65ee-6905-4d9a-83e0-87fbd9993471",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "efa05eab-2496-4a51-b5b9-15c897146e4c",
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "d924dbca-4d2e-4828-8f0a-bda73175371a",
+      "name": "Call Contract Read",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst data = $input.first().json || {};\nconst text = ['AgentLogic \u2014 Contract Read',\n  'Contract: ' + (data.address || 'unknown'),\n  'Chain: ' + (data.chain || 'unknown'),\n  'Result (raw hex): ' + (data.result != null ? String(data.result) : 'none returned'),\n  'Note: the API returns the raw eth_call result; decode it with your ABI.'].join('\\n');\nreturn [{ json: { ok: data.ok !== false, address: data.address || null, result: data.result != null ? data.result : null, text } }];",
+        "options": {}
+      },
+      "id": "80405404-5a54-4d65-aeab-3294bdab9d14",
+      "name": "Normalize Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "19fd6d29-e329-4735-828c-3b9a14c014e0",
+      "name": "Respond \u2014 Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: false, error: $input.first().json.error || 'invalid input' } }];",
+        "options": {}
+      },
+      "id": "a0610ee4-6a42-4d32-bffb-13e0b8f74af4",
+      "name": "Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "2c6abcd6-9714-4683-8bc1-f96c9c90ad2d",
+      "name": "Respond \u2014 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Call Contract Read",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Contract Read": {
+      "main": [
+        [
+          {
+            "node": "Normalize Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Result": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
