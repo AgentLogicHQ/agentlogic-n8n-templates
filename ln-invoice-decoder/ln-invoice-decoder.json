@@ -1,0 +1,195 @@
+{
+  "name": "LN Invoice Decoder",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## LN Invoice Decoder\n\n**Setup**\n1. Open the **Config — EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `ln-invoice-decoder`\n- Expected JSON payload:\n```json\n{\n  \"invoice\": \"lnbc2500u1pvjluez...\"\n}\n```\n`invoice` is required by the API: a BOLT11 payment request starting with lnbc (mainnet) or lntb (testnet). The decoded fields are returned as the webhook response.\n\n**Cost:** US$0.002 per /ln-decode call.",
+        "height": 460,
+        "width": 420,
+        "color": 4
+      },
+      "id": "3ffd7a4d-ac4a-4a5c-9f0d-f541be1e5b4b",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        -120
+      ]
+    },
+    {
+      "id": "c23be57f-377b-4e83-8b79-278b06bd7ea9",
+      "name": "Webhook — LN Invoice Decoder",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "ln-invoice-decoder",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "5ede8e98-8412-4f2c-a58e-568b8e34bde1"
+    },
+    {
+      "id": "937fde41-f913-48ed-b3f4-c0583cd82823",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9feb49c-27ce-466a-9463-5fa473c6bb33",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "ac56b13a-2861-4525-8bd8-c80f606e7b7d",
+      "name": "Build Decode Query",
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('invoice', input.invoice || '');\nreturn [{ json: { ...input, decodeQueryString: params.toString() } }];"
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "35e4dbc1-af50-4603-8d70-2c2fcff36cc9",
+      "name": "GET /ln-decode",
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "=https://chain-data-api.agentlogic.workers.dev/ln-decode?{{ $json.decodeQueryString }}"
+      },
+      "position": [
+        560,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "7ae36bc9-9dba-4d5e-a936-7f1402737996",
+      "name": "Format Result",
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { network: d.network ?? null, currency: d.currency ?? null, amountSats: d.amountSats ?? null, amountMsat: d.amountMsat ?? null, timestamp: d.timestamp ?? null, timestampIso: d.timestampIso ?? null, expirySeconds: d.expirySeconds ?? null, expiryIsDefault: d.expiryIsDefault ?? null, expiresAt: d.expiresAt ?? null, expiresAtIso: d.expiresAtIso ?? null, paymentHash: d.paymentHash ?? null, paymentSecretPresent: d.paymentSecretPresent ?? null, destinationPubkey: d.destinationPubkey ?? null, destinationSource: d.destinationSource ?? null, description: d.description ?? null, descriptionHash: d.descriptionHash ?? null, minFinalCltvExpiryDelta: d.minFinalCltvExpiryDelta ?? null } }];"
+      },
+      "position": [
+        800,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "6adcca6a-9564-4a8e-ae75-6fb306acaa98",
+      "name": "Respond — Decoded",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1040,
+        0
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "connections": {
+    "Webhook — LN Invoice Decoder": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Decode Query",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build Decode Query": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /ln-decode",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /ln-decode": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Format Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Format Result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Decoded",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
