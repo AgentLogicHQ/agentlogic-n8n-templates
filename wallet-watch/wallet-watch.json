@@ -1,0 +1,402 @@
+{
+  "name": "Wallet Watch — AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Wallet Watch — AgentLogic Chain Data\n\n**Setup**\n1. Open **Config — EDIT ME** and fill in every field (your own AgentLogic API key, wallet address, chain, optional token, threshold, alert webhook).\n2. Leave the API key as the Config value only — no credentials are stored in this workflow.\n3. Activate the workflow. The **first run only stores a baseline** and sends no alert.\n4. Later runs alert only when the native or token balance moves by more than the threshold %, or a new inbound transfer arrives.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "8bc04fcf-8f66-4537-93fb-1ce5afed9545",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "42671c2c-ada1-40f5-9410-50d7902a4baa",
+      "name": "Schedule — Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3c7fd096-517e-4e2a-9c7b-563d401103da",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "b39c61fe-2669-44e9-93dc-d5a0c93bdc66",
+              "name": "walletAddress",
+              "value": "0x0000000000000000000000000000000000000000",
+              "type": "string"
+            },
+            {
+              "id": "e612cb6f-75c0-4443-9aee-1d601e2f85f2",
+              "name": "chain",
+              "value": "base",
+              "type": "string"
+            },
+            {
+              "id": "6b13557f-28d6-4aba-b89b-1b4919cff4f3",
+              "name": "tokenToWatch",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "e8b3b62f-f5a5-471c-a6b7-aa640663184d",
+              "name": "balanceChangeThresholdPct",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "47265154-3c7c-4c48-87e4-38aa31601f08",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "f1cefabf-1f36-454d-bb23-20f780857b1b",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/balance?address=' + $('Config — EDIT ME').first().json.walletAddress + '&chain=' + ($('Config — EDIT ME').first().json.chain || 'base') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "da5a7bd0-b776-475a-92cc-d8035eee0e86",
+      "name": "Get Native Balance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/token-transfers?address=' + $('Config — EDIT ME').first().json.walletAddress + '&chain=' + ($('Config — EDIT ME').first().json.chain || 'base') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2d18bcb3-e074-4faa-894d-da8f0c8b680d",
+      "name": "Get Token Transfers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5ecd9621-2f53-4aff-bab2-4b80fb6a626b",
+              "leftValue": "={{ $('Config — EDIT ME').first().json.tokenToWatch }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "6660a15a-8c81-4087-a9f6-c605e8622cfc",
+      "name": "Has Token To Watch?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/token-balance?address=' + $('Config — EDIT ME').first().json.walletAddress + '&token=' + $('Config — EDIT ME').first().json.tokenToWatch + '&chain=' + ($('Config — EDIT ME').first().json.chain || 'base') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bee038fa-a926-4c8c-aa12-90b069922aff",
+      "name": "Get Token Balance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Compare & Build Alert\n// Pulls results from the earlier HTTP nodes by name, so this node works\n// whether or not the optional token-balance call ran.\nconst config = $('Config — EDIT ME').first().json;\nconst wallet = String(config.walletAddress || '').toLowerCase();\nconst thresholdPct = Number(config.balanceChangeThresholdPct ?? 1);\n\nconst native = $('Get Native Balance').first().json || {};\nconst nativeBalance = native.balance !== undefined && native.balance !== null\n  ? Number(native.balance)\n  : null;\n\n// Token transfers: tolerate either an array response or an object\n// wrapping the list (transfers / events / items / data).\nlet transfers = [];\ntry {\n  const raw = $('Get Token Transfers').first().json;\n  if (Array.isArray(raw)) transfers = raw;\n  else if (raw && Array.isArray(raw.transfers)) transfers = raw.transfers;\n  else if (raw && Array.isArray(raw.events)) transfers = raw.events;\n  else if (raw && Array.isArray(raw.items)) transfers = raw.items;\n  else if (raw && Array.isArray(raw.data)) transfers = raw.data;\n} catch (e) { transfers = []; }\n\n// Optional token balance: the node may not have run at all.\nlet tokenBalance = null;\nlet tokenSymbol = '';\ntry {\n  const tok = $('Get Token Balance').first().json;\n  if (tok && tok.balance !== undefined && tok.balance !== null) {\n    tokenBalance = Number(tok.balance);\n    tokenSymbol = tok.symbol || '';\n  }\n} catch (e) { tokenBalance = null; }\n\nfunction transferId(t) {\n  const hash = t.hash || t.transactionHash || t.txHash || '';\n  const logIndex = t.logIndex !== undefined ? t.logIndex : (t.log_index !== undefined ? t.log_index : '');\n  if (hash) return hash + ':' + logIndex;\n  return [t.blockNumber || t.block || '', t.from || '', t.to || '', t.value || t.amount || ''].join(':');\n}\n\nfunction transferBlock(t) {\n  const b = t.blockNumber !== undefined ? t.blockNumber : t.block;\n  const n = Number(b);\n  return Number.isFinite(n) ? n : -1;\n}\n\n// Latest inbound transfer (to == wallet), by block then list order.\nlet latestInbound = null;\nfor (const t of transfers) {\n  const to = String(t.to || t.toAddress || '').toLowerCase();\n  if (to !== wallet) continue;\n  if (!latestInbound || transferBlock(t) >= transferBlock(latestInbound)) latestInbound = t;\n}\nconst latestInboundId = latestInbound ? transferId(latestInbound) : null;\nconst latestInboundBlock = latestInbound ? transferBlock(latestInbound) : null;\n\nconst store = $getWorkflowStaticData('global');\nconst prev = store.walletWatch || null;\n\nconst snapshot = {\n  nativeBalance: nativeBalance,\n  tokenBalance: tokenBalance,\n  latestInboundId: latestInboundId,\n  latestInboundBlock: latestInboundBlock,\n};\n\n// First run: store the baseline and send no alert.\nif (!prev) {\n  store.walletWatch = snapshot;\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress, chain: config.chain || 'base', note: 'Baseline stored on first run; no alert sent.' } }];\n}\n\nconst changes = [];\n\nfunction pctChange(oldVal, newVal) {\n  if (oldVal === null || oldVal === undefined || newVal === null || newVal === undefined) return null;\n  if (Number(oldVal) === 0) return Number(newVal) === 0 ? 0 : Infinity;\n  return Math.abs((Number(newVal) - Number(oldVal)) / Number(oldVal)) * 100;\n}\n\nconst nativePct = pctChange(prev.nativeBalance, nativeBalance);\nif (nativePct !== null && nativePct > thresholdPct) {\n  changes.push(\n    'Native balance changed by ' + (nativePct === Infinity ? 'from zero' : nativePct.toFixed(2) + '%') +\n    ': ' + prev.nativeBalance + ' -> ' + nativeBalance + ' ' + (native.symbol || '') +\n    ' on ' + (native.chain || config.chain || 'base') + '.'\n  );\n}\n\nif (tokenBalance !== null && prev.tokenBalance !== null && prev.tokenBalance !== undefined) {\n  const tokPct = pctChange(prev.tokenBalance, tokenBalance);\n  if (tokPct !== null && tokPct > thresholdPct) {\n    changes.push(\n      'Token balance changed by ' + (tokPct === Infinity ? 'from zero' : tokPct.toFixed(2) + '%') +\n      ': ' + prev.tokenBalance + ' -> ' + tokenBalance + (tokenSymbol ? ' ' + tokenSymbol : '') +\n      ' (token ' + config.tokenToWatch + ').'\n    );\n  }\n}\n\nif (latestInbound && latestInboundId !== prev.latestInboundId) {\n  const isNewer = prev.latestInboundBlock === null || prev.latestInboundBlock === undefined ||\n    latestInboundBlock === null || latestInboundBlock >= prev.latestInboundBlock;\n  // Only alert if it is not the baseline transfer re-appearing with no id stored.\n  if (isNewer && prev.latestInboundId) {\n    const amt = latestInbound.value !== undefined ? latestInbound.value : (latestInbound.amount !== undefined ? latestInbound.amount : '?');\n    changes.push(\n      'New inbound transfer to ' + config.walletAddress + ': amount ' + amt +\n      ' from ' + (latestInbound.from || latestInbound.fromAddress || 'unknown') +\n      (latestInboundBlock !== null && latestInboundBlock >= 0 ? ' at block ' + latestInboundBlock : '') +\n      (latestInbound.hash || latestInbound.transactionHash ? ' (tx ' + (latestInbound.hash || latestInbound.transactionHash) + ')' : '') + '.'\n    );\n  }\n}\n\nstore.walletWatch = snapshot;\n\nif (changes.length === 0) {\n  return [{ json: { changesFound: false, alertText: '', walletAddress: config.walletAddress, chain: config.chain || 'base' } }];\n}\n\nconst alertText = 'Wallet Watch alert for ' + config.walletAddress + ' (' + (config.chain || 'base') + '):\\n- ' + changes.join('\\n- ');\nreturn [{ json: { changesFound: true, alertText: alertText, walletAddress: config.walletAddress, chain: config.chain || 'base' } }];\n",
+        "options": {}
+      },
+      "id": "3aee5014-dfcb-4bdd-93d4-4435e31ce820",
+      "name": "Compare & Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "891acf14-b38a-4b9d-a74e-79718ac12a25",
+              "leftValue": "={{ $json.changesFound }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "25331b60-4e80-4522-9d27-c4e5032edb7f",
+      "name": "Changes Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config — EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "31f97202-dab3-4ae3-81e7-28386873f5a0",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b3d8f2e4-064a-4f61-a7bd-1baf247ce70f",
+      "name": "No Change",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule — Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Native Balance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Native Balance": {
+      "main": [
+        [
+          {
+            "node": "Get Token Transfers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Transfers": {
+      "main": [
+        [
+          {
+            "node": "Has Token To Watch?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Token To Watch?": {
+      "main": [
+        [
+          {
+            "node": "Get Token Balance",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compare & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Balance": {
+      "main": [
+        [
+          {
+            "node": "Compare & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare & Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Changes Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Changes Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
