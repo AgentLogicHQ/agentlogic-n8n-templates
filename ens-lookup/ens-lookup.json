@@ -59,9 +59,16 @@
       "main": [
         [
           {
-            "index": 0,
+            "node": "Found Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Not Found Output",
-            "type": "main"
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -155,7 +162,7 @@
       "id": "51b9bb2f-5e54-5dec-b264-8bc5df580988",
       "name": "Build ENS Query",
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('name', input.name || '');\nif (input.chain) params.set('chain', input.chain);\nreturn [{ json: { ...input, ensQueryString: params.toString() } }];"
+        "jsCode": "const rawInput = $input.first().json;\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nparams.set('name', input.name || '');\nif (input.chain) params.set('chain', input.chain);\nreturn [{ json: { ...input, ensQueryString: params.toString() } }];"
       },
       "position": [
         320,
