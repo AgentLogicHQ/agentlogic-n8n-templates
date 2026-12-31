@@ -1,0 +1,318 @@
+{
+  "name": "AgentLogic \u2014 ETH Multi-Wallet Token Watch",
+  "nodes": [
+    {
+      "id": "c3111111-1111-4111-8111-11111111101",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "content": "## AgentLogic \u2014 Multi-Wallet Token Watch\n\nOne scheduled digest of one token's movements across every wallet in Config.\n\n### Setup (5 minutes)\n1. Open **Config \u2014 EDIT ME** and replace every placeholder:\n   - `apiKey` \u2014 your own AgentLogic API key (`al1_...`). It goes in the `X-API-Key` header, bypasses the x402 payment challenge, and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n   - `wallets` \u2014 comma-separated wallet addresses. One `/token-transfers` call per wallet.\n   - `token` \u2014 ONE ERC-20 token contract address. Required by this template's design (see below).\n   - `chain` \u2014 chain slug, default `ethereum` (base, ethereum, polygon, arbitrum, optimism).\n   - `alertWebhookUrl` \u2014 a Discord/Slack (or similar) incoming webhook URL that accepts `{\"text\": \"...\"}`.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n### How the API actually works (source-verified)\n- `GET /token-transfers` is **wallet-scoped**: `address` is the wallet whose sent AND received transfers are returned. There is no global per-token transfer listing, so this template makes one call per wallet for the one configured token.\n- With no `fromBlock`/`toBlock` supplied, each call scans the **latest 2000 blocks** (API default window; max span 10000). This template does not pin block bounds, so every run reads the then-latest 2000 blocks.\n- At most **50 transfers** per call, newest first; the response states `truncated` when the cap is hit.\n- The token is required here because the API only returns decimals-applied `value` when a single token is specified; without one it scans the chain's well-known tokens and returns `value: null`.\n\n### Cost\nUS$0.002 per wallet per run (`/token-transfers`). 5 wallets hourly = 5 x $0.002 = **US$0.01/run** (US$0.24/day).\n\n### Behaviour\n- The digest is sent only when at least one wallet shows at least one movement in the window. Quiet runs send nothing.\n- No dedupe state: consecutive hourly windows overlap on slower chains, so a transfer can appear in two digests. See README.\n- Core n8n nodes only. No custom or community packages.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111102",
+      "name": "Schedule Trigger \u2014 Hourly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111103",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3111111-1111-4111-8111-11111111103-f0",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "c3111111-1111-4111-8111-11111111103-f1",
+              "name": "wallets",
+              "value": "0x0000000000000000000000000000000000000000, 0x0000000000000000000000000000000000000000",
+              "type": "string"
+            },
+            {
+              "id": "c3111111-1111-4111-8111-11111111103-f2",
+              "name": "token",
+              "value": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "type": "string"
+            },
+            {
+              "id": "c3111111-1111-4111-8111-11111111103-f3",
+              "name": "chain",
+              "value": "ethereum",
+              "type": "string"
+            },
+            {
+              "id": "c3111111-1111-4111-8111-11111111103-f4",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/incoming-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111104",
+      "name": "Split Wallets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst wallets = String(cfg.wallets || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (wallets.length === 0) {\n  throw new Error('Config \u2014 EDIT ME: wallets is empty. Add at least one comma-separated wallet address.');\n}\nif (!cfg.token || !String(cfg.token).trim()) {\n  throw new Error('Config \u2014 EDIT ME: token is empty. This template requires one ERC-20 token contract address (the API only returns decimals-applied values for a single-token scan).');\n}\n\nreturn wallets.map((wallet) => ({\n  json: {\n    wallet,\n    token: String(cfg.token).trim(),\n    chain: cfg.chain || 'ethereum',\n    apiKey: cfg.apiKey,\n    alertWebhookUrl: cfg.alertWebhookUrl,\n  },\n}));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111105",
+      "name": "Get Token Transfers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/token-transfers",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "address",
+              "value": "={{ $json.wallet }}"
+            },
+            {
+              "name": "token",
+              "value": "={{ $json.token }}"
+            },
+            {
+              "name": "chain",
+              "value": "={{ $json.chain }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111106",
+      "name": "Build Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config \u2014 EDIT ME').first().json;\nconst chain = cfg.chain || 'ethereum';\nconst token = String(cfg.token || '').trim();\nconst alertWebhookUrl = cfg.alertWebhookUrl || '';\n\nconst wallets = String(cfg.wallets || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\n// Pair each /token-transfers response with its wallet by item order:\n// the Split Wallets list always carries the wallet, a failed response\n// may not echo it back.\nlet splitItems = [];\ntry {\n  splitItems = $('Split Wallets').all().map((i) => i.json || {});\n} catch (e) {\n  splitItems = [];\n}\nconst results = $input.all();\n\nlet totalMovements = 0;\nlet anyTruncated = false;\nconst sections = [];\n\nresults.forEach((item, idx) => {\n  const d = item.json || {};\n  const wallet = (splitItems[idx] && splitItems[idx].wallet) || d.address || 'unknown wallet';\n  const transfers = Array.isArray(d.transfers) ? d.transfers : [];\n  if (d.truncated === true) anyTruncated = true;\n\n  const lines = [];\n  lines.push('\u2014 ' + wallet + ' \u2014');\n  if (d.ok === false || d.error) {\n    lines.push('Could not read transfers' + (d.error ? ' \u2014 ' + d.error : ''));\n  } else if (transfers.length === 0) {\n    lines.push('No movements in the scanned window (blocks ' + (d.fromBlock ?? '?') + '\u2013' + (d.toBlock ?? '?') + ').');\n  } else {\n    totalMovements += transfers.length;\n    for (const t of transfers) {\n      const walletLc = String(wallet).toLowerCase();\n      const dir = String(t.to || '').toLowerCase() === walletLc ? 'IN ' : (String(t.from || '').toLowerCase() === walletLc ? 'OUT' : '    ');\n      const amt = t.value !== null && t.value !== undefined ? t.value : (t.valueRaw !== undefined && t.valueRaw !== null ? t.valueRaw + ' raw units' : '?');\n      lines.push(dir + ' ' + amt + ': ' + (t.from || 'unknown') + ' -> ' + (t.to || 'unknown') +\n        (t.blockNumber !== null && t.blockNumber !== undefined ? ' at block ' + t.blockNumber : '') +\n        (t.transactionHash ? ' (tx ' + t.transactionHash + ')' : ''));\n    }\n    if (d.truncated === true) lines.push('(window had more than ' + transfers.length + ' transfers; API cap reached, list truncated)');\n  }\n  sections.push(lines.join('\\n'));\n});\n\nconst header = [];\nheader.push('AgentLogic \u2014 Multi-Wallet Token Watch');\nheader.push('Token: ' + token + ' \u00b7 Chain: ' + chain + ' \u00b7 ' + wallets.length + (wallets.length === 1 ? ' wallet' : ' wallets'));\nheader.push(totalMovements + (totalMovements === 1 ? ' movement' : ' movements') + ' in the latest-2000-block window per wallet' + (anyTruncated ? ' \u00b7 at least one wallet hit the 50-transfer cap' : ''));\nheader.push('');\n\nconst hasMovements = totalMovements > 0;\nreturn [{ json: { hasMovements, alertText: hasMovements ? header.join('\\n') + '\\n' + sections.join('\\n\\n') : '', alertWebhookUrl, totalMovements } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111107",
+      "name": "Movements Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3111111-1111-4111-8111-11111111107-cond",
+              "leftValue": "={{ $json.hasMovements }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111108",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alertText }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3111111-1111-4111-8111-11111111109",
+      "name": "No Movements",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1780,
+        420
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Trigger \u2014 Hourly": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Split Wallets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Wallets": {
+      "main": [
+        [
+          {
+            "node": "Get Token Transfers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Transfers": {
+      "main": [
+        [
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "node": "Movements Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Movements Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Movements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
