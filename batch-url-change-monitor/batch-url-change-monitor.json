@@ -1,0 +1,287 @@
+{
+  "name": "Batch URL Change Monitor \u2014 AgentLogic Fetch + Extract",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Batch URL Change Monitor \u2014 AgentLogic Fetch + Extract\n\nHourly multi-page change monitor. Each run extracts every URL in Config once, compares the API's `contentHash` per URL with the hash stored in workflow static data, and posts one combined alert listing the pages that changed. The first run baselines every URL silently.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME**: your own AgentLogic API key (`al1_...`), the `urls` list (one URL per line), and the alert webhook URL. The key goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.005 per URL per run (see README.md).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "a383a6f3-8bd4-45aa-81ff-0e0d638fac2f",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "8a9927b6-821b-4133-8a3a-c2f3e12be5d1",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "949df94c-1d37-4e0f-be81-8ff4e63b3a2a",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "61b64e6d-f726-463e-bc32-db43cd9f8dbc",
+              "name": "urls",
+              "value": "https://example.com/page-one\nhttps://example.com/page-two",
+              "type": "string"
+            },
+            {
+              "id": "a540034f-995e-467a-9df8-884f959b87cc",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "040675c8-b60d-4058-ba1e-c94fee14a5e6",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $input.first().json;\nconst urls = String(cfg.urls || '').split(/[\\n,]/).map((u) => u.trim()).filter(Boolean);\nif (!urls.length) throw new Error('Config \"urls\" is empty: add at least one URL, one per line.');\nreturn urls.map((u) => ({ json: { url: 'https://fetch-extract-api.agentlogic.workers.dev/extract?url=' + encodeURIComponent(u), target: u } }));",
+        "options": {}
+      },
+      "id": "140b3073-8658-43b5-bdb2-40c1f93f60f4",
+      "name": "Build Requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ec30bc8d-ccdd-4e79-a684-ef591e314ef2",
+      "name": "Fetch Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst sd = $getWorkflowStaticData('global');\nif (typeof sd.batchUrlMonitor !== 'object' || !sd.batchUrlMonitor) sd.batchUrlMonitor = {};\nconst targets = $('Build Requests').all().map((i) => i.json.target);\nconst items = $input.all();\nconst changed = [];\nlet baselined = 0, checked = 0, failed = 0;\nitems.forEach((item, idx) => {\n  const target = targets[idx];\n  const data = item.json || {};\n  checked++;\n  if (data.ok === false || !data.contentHash) { failed++; return; }\n  const prev = sd.batchUrlMonitor[target];\n  if (!prev) { sd.batchUrlMonitor[target] = { hash: data.contentHash, at: new Date().toISOString() }; baselined++; return; }\n  if (prev.hash !== data.contentHash) {\n    changed.push(target + ' (title: ' + (data.title || 'unknown') + ')');\n    sd.batchUrlMonitor[target] = { hash: data.contentHash, at: new Date().toISOString() };\n  }\n});\nconst alertReady = changed.length > 0;\nconst alertText = alertReady\n  ? 'Batch URL Change Monitor \u2014 ' + changed.length + ' page(s) changed:\\n' + changed.map((c) => '- ' + c).join('\\n')\n  : '';\nreturn [{ json: { alertReady, alertText, checked, baselined, failed, changedCount: changed.length } }];",
+        "options": {}
+      },
+      "id": "755e30c8-8153-481d-bd97-d8d42ad29247",
+      "name": "Compare and Collect",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9a7478ab-dd87-4906-9d16-61d4fa5d6ea3",
+              "leftValue": "={{ $json.alertReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "998a11c9-6e13-41d6-b7f8-d3b22d25b5f5",
+      "name": "Alert Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b8436653-e843-4c76-bb48-ba2de9ecbfab",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "fb9cd57d-9755-4e4b-b42a-35125b26cfb7",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Build Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Requests": {
+      "main": [
+        [
+          {
+            "node": "Fetch Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Page": {
+      "main": [
+        [
+          {
+            "node": "Compare and Collect",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare and Collect": {
+      "main": [
+        [
+          {
+            "node": "Alert Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Ready?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
