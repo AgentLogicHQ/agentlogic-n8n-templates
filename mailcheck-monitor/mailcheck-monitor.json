@@ -1,0 +1,265 @@
+{
+  "name": "Mailcheck Monitor \u2014 AgentLogic Site Intel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Mailcheck Monitor \u2014 AgentLogic Site Intel\n\nScheduled monitor. Each run calls the AgentLogic API once with your key, compares the result with the previous run stored in workflow static data, and posts to your alert webhook only when the Decide step says so. The first run stores a silent baseline.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key `al1_...`, the target, and the alert webhook URL). The key goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.005 per run (weekly).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "f6b61f8d-a151-49ba-8dc7-a140acd01f80",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "836b6275-47fe-4746-b7fc-c1672654fa43",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "68c26693-e343-4fcd-bffe-c3560ea960fa",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "6bf97585-1f87-4db4-8296-3d7f897f6463",
+              "name": "domain",
+              "value": "example.com",
+              "type": "string"
+            },
+            {
+              "id": "ff56b10c-48b0-458a-9285-5f753254f166",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "35dc98cb-1741-4bce-8b52-170dbbf9f045",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://site-intel-api.agentlogic.workers.dev/mailcheck?domain=' + encodeURIComponent($('Config \u2014 EDIT ME').first().json.domain) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "020911d5-83ed-4a6a-8fce-5a0764d14805",
+      "name": "Call Mailcheck",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst data = $input.first().json || {};\nconst sd = $getWorkflowStaticData('global');\nif (data.ok === false || data.error) {\n  return [{ json: { alertReady: false, alertText: '', status: 'check-failed', error: data.error || 'mailcheck failed' } }];\n}\nconst mx = data.mx || {}; const spf = data.spf || {}; const dmarc = data.dmarc || {}; const dkim = data.dkim || {};\nconst snap = {\n  mx: mx.present === true,\n  spf: spf.present ? 'present' + (spf.allMechanism ? ' (' + spf.allMechanism + ')' : '') : 'missing',\n  dmarc: dmarc.present ? 'present' + (dmarc.policy ? ' (p=' + dmarc.policy + ')' : '') : 'missing',\n  dkim: dkim.found ? 'found (' + (dkim.selector || 'selector unknown') + ')' : 'not found under probed selectors',\n};\nconst prev = typeof sd.mailcheckMonitor === 'object' && sd.mailcheckMonitor ? sd.mailcheckMonitor : null;\nconst changes = [];\nif (prev) {\n  if (prev.mx !== snap.mx) changes.push('MX records: ' + (prev.mx ? 'present' : 'missing') + ' -> ' + (snap.mx ? 'present' : 'missing'));\n  if (prev.spf !== snap.spf) changes.push('SPF: ' + prev.spf + ' -> ' + snap.spf);\n  if (prev.dmarc !== snap.dmarc) changes.push('DMARC: ' + prev.dmarc + ' -> ' + snap.dmarc);\n  if (prev.dkim !== snap.dkim) changes.push('DKIM: ' + prev.dkim + ' -> ' + snap.dkim);\n}\nconst alertReady = changes.length > 0;\nsd.mailcheckMonitor = snap;\nreturn [{ json: { alertReady, alertText: alertReady ? 'Mailcheck Monitor \u2014 ' + (data.domain || cfg.domain) + '\\n' + changes.map((c) => '- ' + c).join('\\n') : '', status: prev ? (alertReady ? 'changed' : 'unchanged') : 'baseline', changes } }];",
+        "options": {}
+      },
+      "id": "9ce9ca00-89ef-49a2-ac2d-eb34e8efc544",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bf2dd4d6-5a9f-4510-86e1-2aa6133f75da",
+              "leftValue": "={{ $json.alertReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "e692a332-b271-4ebe-83b2-d9153a52e4a2",
+      "name": "Alert Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "da4b0a4f-d6b0-441c-ac8c-ed0b29ef5a39",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e20f142b-1bc9-41ed-a560-954a0cb2f865",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        640,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Call Mailcheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Mailcheck": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Alert Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Ready?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
