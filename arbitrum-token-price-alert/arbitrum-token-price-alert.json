@@ -1,0 +1,273 @@
+{
+  "name": "Arbitrum Token Price Alert \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Arbitrum Token Price Alert \u2014 AgentLogic Chain Data\n\nArbitrum One only (`chain=arbitrum`, chainId 42161). The token-price-alert pattern preconfigured for mainnet.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and set:\n   - `apiKey` \u2014 your own AgentLogic API key (`al1_<keyId>_<secret>`). A valid key bypasses the x402 payment challenge and counts against your key's monthly quota. Never share or commit a real key.\n   - `tokens` \u2014 comma-separated ERC-20 contract addresses, **up to 5**. Ships with verified Arbitrum One examples (USDC, WETH, ARB from the API's well-known token table) \u2014 replace them with the tokens you actually want to watch.\n   - `chain` \u2014 fixed to `arbitrum` in this template.\n   - `percentChangeThreshold` \u2014 e.g. `5` means alert on a move of 5% or more since the last run.\n   - `alertWebhookUrl` \u2014 a Discord / Slack incoming webhook URL (or similar).\n2. Activate the workflow.\n\n**Behaviour**\n- **First run:** stores a baseline price for each token and sends **no** alert.\n- Later runs compare against the stored prices (workflow static data) and alert only on movers beyond the threshold.\n- Tokens with `found: false` (no usable pool) are skipped \u2014 no price is ever fabricated.\n\n**Cost**\nOne API call per run = **US$0.005**. At the default 15-minute schedule that is US$0.48/day. See README.md for the full breakdown.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "325db456-f744-4878-88d7-92c006c0ea5e",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "000d04e5-5ecb-4c48-ad63-f658421b2247",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-apiKey",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "cfg-tokens",
+              "name": "tokens",
+              "value": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831, 0x82aF49447D8a07e3bd95BD0d56f35241523fBab1, 0x912CE59144191C1204E64559FE8253a0e49E6548",
+              "type": "string"
+            },
+            {
+              "id": "cfg-chain",
+              "name": "chain",
+              "value": "arbitrum",
+              "type": "string"
+            },
+            {
+              "id": "cfg-percentChangeThreshold",
+              "name": "percentChangeThreshold",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "cfg-alertWebhookUrl",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "fb09480e-5c98-4279-8ca0-45feecacae98",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/token-prices?tokens=' + $('Config \u2014 EDIT ME').first().json.tokens + '&chain=' + ($('Config \u2014 EDIT ME').first().json.chain || 'arbitrum') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0eecf07e-f34f-4255-b217-aa5f7577bc30",
+      "name": "Get Token Prices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Compare Prices & Build Alert\n// Persists last prices in workflow static data, keyed by token address.\n// First run (no stored price for a token): stores the baseline, no alert for that token.\n// Entries with found:false, or a non-numeric priceUsd, are skipped for alerting.\n\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst threshold = Number(config.percentChangeThreshold ?? config.moveThresholdPct ?? 5);\nconst alertWebhookUrl = String(config.alertWebhookUrl ?? '');\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.lastPrices || typeof staticData.lastPrices !== 'object') {\n  staticData.lastPrices = {};\n}\nconst lastPrices = staticData.lastPrices;\n\nconst data = $input.first().json;\nconst prices = Array.isArray(data.prices) ? data.prices : [];\n\nconst movers = [];\n\nfor (const entry of prices) {\n  if (!entry || entry.found !== true) continue;\n  const price = Number(entry.priceUsd);\n  if (!Number.isFinite(price)) continue;\n\n  const tokenKey = String(entry.token || '').toLowerCase();\n  if (!tokenKey) continue;\n\n  const prev = lastPrices[tokenKey];\n  if (typeof prev === 'number' && prev !== 0) {\n    const changePct = ((price - prev) / prev) * 100;\n    if (Math.abs(changePct) >= threshold) {\n      movers.push({\n        symbol: entry.symbol || tokenKey,\n        token: entry.token,\n        oldPrice: prev,\n        newPrice: price,\n        changePct: changePct,\n      });\n    }\n  }\n  // No stored price yet = baseline only, never an alert.\n}\n\n// Always update stored prices at the end, for every usable entry.\nfor (const entry of prices) {\n  if (!entry || entry.found !== true) continue;\n  const price = Number(entry.priceUsd);\n  if (!Number.isFinite(price)) continue;\n  const tokenKey = String(entry.token || '').toLowerCase();\n  if (!tokenKey) continue;\n  lastPrices[tokenKey] = price;\n}\nstaticData.lastPrices = lastPrices;\n\nif (movers.length === 0) {\n  return [\n    {\n      json: {\n        hasMovers: false,\n        alertText: '',\n        alertWebhookUrl: alertWebhookUrl,\n        movers: [],\n      },\n    },\n  ];\n}\n\nconst lines = movers.map((m) => {\n  const sign = m.changePct >= 0 ? '+' : '';\n  return `${m.symbol}: $${m.oldPrice} -> $${m.newPrice} (${sign}${m.changePct.toFixed(2)}%)`;\n});\n\nconst alertText = `Arbitrum Token Price Alert \u2014 move beyond ${threshold}%:\\n${lines.join('\\n')}`;\n\nreturn [\n  {\n    json: {\n      hasMovers: true,\n      alertText: alertText,\n      alertWebhookUrl: alertWebhookUrl,\n      movers: movers,\n    },\n  },\n];\n",
+        "options": {}
+      },
+      "id": "5e5f60ad-7326-4b46-aa95-af99ba471fee",
+      "name": "Compare Prices & Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "tp-cond-1",
+              "leftValue": "={{ $json.hasMovers }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "8a25ffdf-a1b6-4fef-a56f-61acfbdecfc6",
+      "name": "Move Beyond Threshold?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3e568f98-bd80-4461-b881-df9aa3fd222c",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "20875132-fe5e-493e-95a2-10d02eee532e",
+      "name": "No Significant Move",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Token Prices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Prices": {
+      "main": [
+        [
+          {
+            "node": "Compare Prices & Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare Prices & Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Move Beyond Threshold?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move Beyond Threshold?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Significant Move",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
