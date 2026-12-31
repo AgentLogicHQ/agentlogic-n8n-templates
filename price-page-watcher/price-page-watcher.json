@@ -1,0 +1,267 @@
+{
+  "name": "Price Page Watcher \u2014 AgentLogic Fetch + Extract",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Price Page Watcher \u2014 AgentLogic Fetch + Extract\n\nScheduled monitor. Each run calls the AgentLogic API once with your key, compares the result with the previous run stored in workflow static data, and posts to your alert webhook only when the Decide step says so. The first run stores a silent baseline.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key `al1_...`, the target, and the alert webhook URL). The key goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.005 per run (US$0.12/day hourly).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "c2cbb5b6-9ff0-4053-a2b9-83004d57dea5",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "c84f94f9-2380-4f91-9076-3f4cad23c189",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b450b435-58a3-4ab9-8a5f-cf96f08c1d43",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "9bc028a5-a83f-45d0-98d4-6ee560dfbeb2",
+              "name": "pageUrl",
+              "value": "https://example.com/pricing",
+              "type": "string"
+            },
+            {
+              "id": "3f455d81-9b12-4cfd-8dc8-ebc5d38e8ae6",
+              "name": "currencyPattern",
+              "value": "\\\\$\\\\s?[0-9][0-9,]*\\\\.?[0-9]*",
+              "type": "string"
+            },
+            {
+              "id": "83e35ccb-1268-4533-b4a3-f4402fcc788f",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d0c32ca3-81dc-44a4-9d82-7a9a79aac8ef",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://fetch-extract-api.agentlogic.workers.dev/extract?url=' + encodeURIComponent($('Config \u2014 EDIT ME').first().json.pageUrl) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "531bcf32-d79e-4003-b775-d617e5b3b78c",
+      "name": "Call Extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst data = $input.first().json || {};\nconst sd = $getWorkflowStaticData('global');\nif (data.ok === false || !data.text) {\n  return [{ json: { alertReady: false, alertText: '', status: 'fetch-failed', error: data.error || 'extract failed' } }];\n}\nlet re;\ntry { re = new RegExp(cfg.currencyPattern || '\\\\$\\\\s?[0-9][0-9,]*\\\\.?[0-9]*', 'g'); }\ncatch (e) { return [{ json: { alertReady: false, alertText: '', status: 'bad-pattern', error: String(e) } }]; }\nconst found = (String(data.text).match(re) || []).map((s) => s.replace(/\\s+/g, ' ').trim());\nconst price = found.length ? found[0] : null;\nconst prev = typeof sd.pricePageWatcher === 'object' && sd.pricePageWatcher ? sd.pricePageWatcher : null;\nlet alertReady = false, alertText = '', status = 'unchanged';\nif (!prev) { status = 'baseline'; }\nelse if (price !== prev.price) {\n  alertReady = true; status = 'changed';\n  alertText = 'Price Page Watcher \u2014 the first price on the page changed:\\n' +\n    'Page: ' + (data.url || cfg.pageUrl) + '\\n' +\n    'Was: ' + (prev.price != null ? prev.price : 'none found') + '\\n' +\n    'Now: ' + (price != null ? price : 'none found');\n}\nsd.pricePageWatcher = { price, at: new Date().toISOString() };\nreturn [{ json: { alertReady, alertText, status, price, pricesFound: found.length } }];",
+        "options": {}
+      },
+      "id": "3dd47858-fac2-4145-9697-4c6b34b4dbd7",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a0deda5c-8b37-4d13-8f33-daa3fd5d9bb8",
+              "leftValue": "={{ $json.alertReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "e0cb9598-4f5a-43ff-8b6b-92bbfe5c58b8",
+      "name": "Alert Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "24375ca2-8ef1-47a9-9de7-f77090abed15",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "64ca19a1-00ba-403b-abfe-b8def047ec78",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        640,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Call Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Extract": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Alert Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Ready?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
