@@ -1,0 +1,232 @@
+{
+  "name": "Flaw Audit Batch",
+  "nodes": [
+    {
+      "id": "00185152-0000-4000-8000-000000185152",
+      "name": "Sticky Note — Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Flaw Audit Batch\n\n**Setup**\n1. Open **Config — EDIT ME**: replace `al1_REPLACE_ME` with your AgentLogic API key, set `siteUrls` (comma-separated), and set `alertWebhookUrl`.\n2. Activate the workflow. It runs weekly by default (Mondays 09:00).\n3. The digest is sent on **every** run, even when every site is clean.\n\n**Route:** GET /check (lite) on the Flaw Audit API, once per site. This template never uses Flaw Audit's /verify route.\n**Cost:** US$0.01 per site per run.",
+        "height": 420,
+        "width": 560
+      },
+      "position": [
+        -700,
+        -160
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "00000421-0000-4000-8000-000000000421",
+      "name": "Schedule — Weekly",
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "position": [
+        -320,
+        0
+      ],
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2
+    },
+    {
+      "id": "00000422-0000-4000-8000-000000000422",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0000001-0000-4000-8000-000000000001",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            },
+            {
+              "id": "c0000002-0000-4000-8000-000000000002",
+              "name": "siteUrls",
+              "type": "string",
+              "value": "https://example.com, https://example.org"
+            },
+            {
+              "id": "c0000003-0000-4000-8000-000000000003",
+              "name": "alertWebhookUrl",
+              "type": "string",
+              "value": "https://REPLACE_ME/alert-webhook"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "position": [
+        -80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "00000423-0000-4000-8000-000000000423",
+      "name": "Split Sites",
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\n// Config convention: list-typed fields are comma-separated strings.\nconst urls = String(cfg.siteUrls || '').split(',').map((s) => s.trim()).filter(Boolean);\nreturn urls.map((url) => ({\n  json: { url, apiKey: cfg.apiKey, alertWebhookUrl: cfg.alertWebhookUrl || '' },\n}));\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        160,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000424-0000-4000-8000-000000000424",
+      "name": "GET /check",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "url": "=https://flaw-audit-api.agentlogic.workers.dev/check?url={{ encodeURIComponent($json.url) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "position": [
+        400,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "00000425-0000-4000-8000-000000000425",
+      "name": "Build Digest",
+      "parameters": {
+        "jsCode": "const splitItems = $('Split Sites').all();\nconst results = $input.all();\nconst withFlaws = [];\nconst clean = [];\nconst failed = [];\nfor (let i = 0; i < results.length; i++) {\n  const item = results[i];\n  const srcIdx = item.pairedItem && typeof item.pairedItem.item === 'number' ? item.pairedItem.item : i;\n  const src = (splitItems[srcIdx] && splitItems[srcIdx].json) || {};\n  const url = src.url || '';\n  const v = item.json || {};\n  // Transport/HTTP failure (continueRegularOutput) or an ok:false answer\n  // with no check fields is a failed check, not a failed run. Note: the\n  // /check route answers ok:false WITH score/flawCount fields when the\n  // target itself could not be fetched; those carry the API error text.\n  if (v.error && v.score === undefined && v.flawCount === undefined) {\n    failed.push({ url, error: String(v.error) });\n    continue;\n  }\n  if (v.ok === false) {\n    failed.push({ url, error: String(v.error || 'check failed') });\n    continue;\n  }\n  // Lite /check shape (source: flaw-audit src/audit.js auditLite):\n  // {ok, url, finalUrl, score, flawCount, topFlaws[{type,severity,summary}],\n  //  sellerTrustStatus, hasContactRoute, note, offers}. topFlaws is the\n  // top 3 only and carries NO evidence field.\n  const topFlaws = (Array.isArray(v.topFlaws) ? v.topFlaws : []).map((f) => ({\n    type: (f && f.type) || null, severity: (f && f.severity) || null, summary: (f && f.summary) || null,\n  }));\n  const entry = {\n    url: v.url || url,\n    score: v.score !== undefined ? v.score : null,\n    flawCount: v.flawCount !== undefined ? v.flawCount : topFlaws.length,\n    topFlaws,\n    hasContactRoute: v.hasContactRoute !== undefined ? v.hasContactRoute : null,\n  };\n  if (entry.flawCount > 0) withFlaws.push(entry); else clean.push(entry);\n}\nconst lines = [];\nlines.push('Flaw Audit batch digest (lite /check): ' + withFlaws.length + ' site(s) with flaws, ' + clean.length + ' clean, ' + failed.length + ' check failed. Total checked: ' + results.length + '.');\nif (withFlaws.length) {\n  lines.push('', 'SITES WITH FLAWS:');\n  for (const s of withFlaws) {\n    lines.push('- ' + s.url + ' \\u2014 score ' + s.score + '/100, ' + s.flawCount + ' flaw(s)');\n    for (const f of s.topFlaws) lines.push('  - [' + (f.severity || '?') + '] ' + (f.summary || f.type || 'flaw'));\n    if (s.flawCount > s.topFlaws.length) lines.push('  - (top ' + s.topFlaws.length + ' shown; lite check lists at most 3)');\n  }\n}\nif (clean.length) {\n  lines.push('', 'NO FLAWS:');\n  for (const s of clean) lines.push('- ' + s.url + ' \\u2014 score ' + s.score + '/100, 0 flaws');\n}\nif (failed.length) {\n  lines.push('', 'CHECK FAILED:');\n  for (const s of failed) lines.push('- ' + s.url + ' \\u2014 ' + s.error);\n}\nreturn [{ json: { alertText: lines.join('\\n'), withFlawsCount: withFlaws.length, cleanCount: clean.length, failedCount: failed.length, totalChecked: results.length, withFlaws, clean, failed } }];\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        640,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000426-0000-4000-8000-000000000426",
+      "name": "Send Alert",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config — EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        880,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    }
+  ],
+  "connections": {
+    "Schedule — Weekly": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Split Sites",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Split Sites": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /check",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /check": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Digest",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send Alert",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
