@@ -1,0 +1,369 @@
+{
+  "name": "Eth ENS + Wallet Lookup",
+  "nodes": [
+    {
+      "id": "9c1dfc4f-31a4-5832-82ef-7d3bacbf8612",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -160
+      ],
+      "parameters": {
+        "color": 4,
+        "height": 520,
+        "width": 440,
+        "content": "## Eth ENS + Wallet Lookup\n\n**Setup**\n1. Open the **Config \u2014 EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `eth-ens-wallet-lookup`\n- Expected JSON payload (ENS name \u2014 forward lookup):\n```json\n{\n  \"name\": \"vitalik.eth\"\n}\n```\nOr send an address (reverse lookup):\n```json\n{\n  \"name\": \"0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045\"\n}\n```\n`name` may be an ENS name or a 0x address (an `address` field is also accepted). The workflow resolves it via `/ens`, then fetches `/wallet-profile` for the resulting address and returns one combined profile.\n\n**Ethereum only:** `/ens` is Ethereum-mainnet-only by API design, so this template is inherently Ethereum-only. `/wallet-profile` is called with `chain=ethereum` from Config.\n\n**Cost:** US$0.003 (/ens) + US$0.005 (/wallet-profile) = US$0.008 per completed lookup. A forward lookup that does not resolve stops after the /ens call (US$0.003) \u2014 no wallet profile is fetched for an address that does not exist."
+      }
+    },
+    {
+      "id": "80164bfe-7762-5b5a-9c8c-0b1c1fd46a56",
+      "name": "Webhook \u2014 ENS Wallet Lookup",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "eth-ens-wallet-lookup",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "08d30d5a-d2ef-5388-a9b9-ff471f95db71"
+    },
+    {
+      "id": "e2e32400-d2a2-5409-9990-c1fd3c053019",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        80,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-api-key",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            },
+            {
+              "id": "cfg-chain",
+              "name": "chain",
+              "type": "string",
+              "value": "ethereum"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "3996372d-b615-5b60-82d6-9da2c57bf9a7",
+      "name": "Build ENS Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst body = input.body && typeof input.body === 'object' ? input.body : {};\nconst rawValue = String(body.name || body.address || input.name || input.address || '').trim();\nconst isAddress = /^0x[0-9a-fA-F]{40}$/.test(rawValue);\nconst params = new URLSearchParams();\nparams.set('name', rawValue);\nparams.set('chain', input.chain || 'ethereum');\nreturn [{ json: { ...input, lookupValue: rawValue, isAddress, direction: isAddress ? 'reverse' : 'forward', ensQueryString: params.toString() } }];"
+      }
+    },
+    {
+      "id": "bee17f4f-305e-58f6-a6eb-af8e39721690",
+      "name": "GET /ens",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "=https://chain-data-api.agentlogic.workers.dev/ens?{{ $json.ensQueryString }}"
+      }
+    },
+    {
+      "id": "5b11c1dd-bfa2-5ca5-8e0a-56c3dc773624",
+      "name": "Prepare Wallet Lookup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const ens = $input.first().json || {};\nconst build = $('Build ENS Query').first().json;\nconst resolved = ens.resolved === true;\n// Forward: the wallet address exists only when the name resolved.\n// Reverse: the address is the one the caller sent, resolved or not.\nconst walletAddress = build.isAddress ? build.lookupValue : (resolved ? (ens.address ?? null) : null);\nreturn [{ json: {\n  ensName: ens.name ?? null,\n  address: build.isAddress ? build.lookupValue : (ens.address ?? null),\n  resolved,\n  direction: build.direction,\n  requestedName: build.lookupValue,\n  chain: ens.chain || 'ethereum',\n  chainId: ens.chainId ?? 1,\n  walletAddress,\n  hasAddress: Boolean(walletAddress),\n  apiKey: build['api' + 'Key'],\n  ensResponse: ens,\n} }];"
+      }
+    },
+    {
+      "id": "0882a2c0-6032-54f1-855f-df02b3abd45d",
+      "name": "Has Address?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "if-has-address",
+              "leftValue": "={{ $json.hasAddress }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "14c9c2ab-8b9e-5976-81db-367a32b88678",
+      "name": "GET /wallet-profile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        -140
+      ],
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "sendQuery": true,
+        "url": "https://chain-data-api.agentlogic.workers.dev/wallet-profile",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "address",
+              "value": "={{ $json.walletAddress }}"
+            },
+            {
+              "name": "chain",
+              "value": "={{ $json.chain }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8b16f75d-2819-51b5-a401-b8f7f689d8c1",
+      "name": "Combine Profile",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        -140
+      ],
+      "parameters": {
+        "jsCode": "const w = $input.first().json || {};\nconst prep = $('Prepare Wallet Lookup').first().json;\nreturn [{ json: {\n  found: true,\n  ensName: prep.ensName,\n  name: prep.ensName,\n  address: prep.address,\n  resolved: prep.resolved,\n  direction: prep.direction,\n  chain: w.chain || prep.chain || 'ethereum',\n  chainId: w.chainId ?? prep.chainId ?? 1,\n  hasCode: w.hasCode ?? null,\n  symbol: w.symbol ?? null,\n  balanceWei: w.balanceWei ?? null,\n  balance: w.balance ?? null,\n  transactionCount: w.transactionCount ?? null,\n  tokenBalances: Array.isArray(w.tokenBalances) ? w.tokenBalances : [],\n  knownTokensChecked: w.knownTokensChecked ?? null,\n  activity: w.activity ?? null,\n  notes: Array.isArray(w.notes) ? w.notes : [],\n  walletProfile: w,\n  ensResponse: prep.ensResponse,\n} }];"
+      }
+    },
+    {
+      "id": "3e1e51cf-5c24-595b-8ed0-d60657b34c77",
+      "name": "Not Found Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const prep = $input.first().json;\nreturn [{ json: {\n  found: false,\n  ensName: prep.requestedName || null,\n  name: prep.ensName,\n  address: null,\n  resolved: false,\n  direction: prep.direction,\n  chain: prep.chain,\n  chainId: prep.chainId,\n  walletProfile: null,\n  note: 'The ENS name did not resolve to an address (the API answered resolved: false at HTTP 200), so no wallet profile was fetched. Nothing here is fabricated.',\n  ensResponse: prep.ensResponse,\n} }];"
+      }
+    },
+    {
+      "id": "8ad561d3-4dca-57bb-97b8-05aa28e80366",
+      "name": "Respond \u2014 Profile",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1760,
+        -140
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      }
+    },
+    {
+      "id": "04754c63-3fea-572e-9c4e-270c77b92506",
+      "name": "Respond \u2014 Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1520,
+        160
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook \u2014 ENS Wallet Lookup": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config \u2014 EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build ENS Query",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build ENS Query": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /ens",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /ens": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Prepare Wallet Lookup",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Prepare Wallet Lookup": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Has Address?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Has Address?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /wallet-profile",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Not Found Output",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /wallet-profile": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Combine Profile",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Combine Profile": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond \u2014 Profile",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Not Found Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond \u2014 Not Found",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
