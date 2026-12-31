@@ -1,0 +1,293 @@
+{
+  "name": "Gas Alert \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Gas Alert \u2014 AgentLogic Chain Data\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, chain list, gas threshold in gwei, alert webhook).\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Activate the workflow. Every run checks every listed chain once; an alert is sent only when at least one chain's gas price is at or below the threshold.\n4. This workflow is stateless: there is no baseline, and the first run can already alert.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "b3f45f21-6610-4015-9dbf-e5d65e64923a",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "377aaf47-cca2-46d9-b37a-87c83357bbd6",
+      "name": "Schedule \u2014 Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4b23c97a-7af8-40ce-baac-c3b72cdc47b4",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "d2a40106-f240-4771-9519-506352049f50",
+              "name": "chains",
+              "value": "base,ethereum,polygon,arbitrum,optimism",
+              "type": "string"
+            },
+            {
+              "id": "97cc4882-a43f-49fc-912d-03841af2dc82",
+              "name": "gasThresholdGwei",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "f5a77166-0ec6-4f13-9d27-31eb9c63276d",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "59153e55-5845-472e-b831-ae5ae90436e9",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Split Chains\n// Config.chains is a comma-separated list of chain names. The Chain Data\n// API supports exactly these chains (the CHAINS table in the API source):\n// base, ethereum, polygon, arbitrum, optimism. One output item per chain,\n// so the /gas HTTP node runs once per chain.\nconst config = $('Config \u2014 EDIT ME').first().json;\nlet chains = config.chains;\nif (Array.isArray(chains)) chains = chains.join(',');\nchains = String(chains || 'base')\n  .split(',')\n  .map((s) => s.trim().toLowerCase())\n  .filter(Boolean);\nif (chains.length === 0) chains = ['base'];\nreturn chains.map((chain) => ({ json: { chain } }));\n",
+        "options": {}
+      },
+      "id": "4ff66854-a80e-4c56-9b0d-0a06a0f10b38",
+      "name": "Split Chains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/gas?chain=' + $json.chain }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0ee72c45-1505-4f1a-8038-64b77118b10b",
+      "name": "Get Gas Price",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Aggregate & Evaluate\n// Each input item is one /gas response. The API returns the gas price in\n// both wei (gasPriceWei, a string) and gwei (gasPriceGwei, a string with\n// 9 decimals applied), so this node reads gasPriceGwei directly and does\n// no wei conversion of its own.\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst threshold = Number(config.gasThresholdGwei);\n\nconst readings = [];\nfor (const item of $input.all()) {\n  const j = item.json || {};\n  const gwei = j.gasPriceGwei !== undefined && j.gasPriceGwei !== null ? Number(j.gasPriceGwei) : null;\n  readings.push({\n    chain: j.chain || 'unknown',\n    gasPriceGwei: gwei,\n    gasPriceWei: j.gasPriceWei !== undefined ? j.gasPriceWei : null,\n    priorityFeeGwei: j.priorityFeeGwei !== undefined && j.priorityFeeGwei !== null ? Number(j.priorityFeeGwei) : null,\n  });\n}\n\nconst cheap = readings.filter(\n  (r) => r.gasPriceGwei !== null && Number.isFinite(threshold) && r.gasPriceGwei <= threshold\n);\n\nif (cheap.length === 0) {\n  return [{ json: { alertNeeded: false, alertText: '', cheapChains: [], readings, thresholdGwei: threshold } }];\n}\n\nconst cheapNames = new Set(cheap.map((r) => r.chain));\nconst lines = readings.map((r) => {\n  const price = r.gasPriceGwei === null ? 'unavailable' : r.gasPriceGwei + ' gwei';\n  const marker = cheapNames.has(r.chain) ? '  <-- at/below threshold' : '';\n  return '- ' + r.chain + ': ' + price + marker;\n});\nconst alertText =\n  'Gas Alert: gas is at or below ' + threshold + ' gwei on ' +\n  cheap.map((r) => r.chain).join(', ') + '.\\n' + lines.join('\\n');\nreturn [{ json: { alertNeeded: true, alertText, cheapChains: cheap, readings, thresholdGwei: threshold } }];\n",
+        "options": {}
+      },
+      "id": "417d00b3-01ef-4b77-b4b2-e54bca8013dc",
+      "name": "Aggregate & Evaluate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "697e0b28-a12d-4856-a1bc-0207cc1e40fb",
+              "leftValue": "={{ $json.alertNeeded }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "8ef3c4bf-fe8f-46dc-aabf-33ef1d1b1af8",
+      "name": "Any Chain Cheap?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6e970998-6634-4651-b9b7-a57bdb626cae",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "1b598a58-9ee7-4e77-89c8-193fd6f2629d",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Split Chains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Chains": {
+      "main": [
+        [
+          {
+            "node": "Get Gas Price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Gas Price": {
+      "main": [
+        [
+          {
+            "node": "Aggregate & Evaluate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate & Evaluate": {
+      "main": [
+        [
+          {
+            "node": "Any Chain Cheap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Chain Cheap?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
