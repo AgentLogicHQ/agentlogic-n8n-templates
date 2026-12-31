@@ -60,7 +60,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('token', input.token || '');\nif (input.chain) params.set('chain', input.chain);\nreturn [{ json: { ...input, tokenQueryString: params.toString() } }];"
+        "jsCode": "const rawInput = $input.first().json;\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nparams.set('token', input.token || '');\nif (input.chain) params.set('chain', input.chain);\nreturn [{ json: { ...input, tokenQueryString: params.toString() } }];"
       },
       "id": "d31e45e6-466d-46f3-8134-2071016e5b91",
       "name": "Build Token Query",
