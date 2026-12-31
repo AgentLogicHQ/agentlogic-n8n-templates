@@ -1,0 +1,208 @@
+{
+  "name": "BTC UTXO Report — AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## BTC UTXO Report — AgentLogic Chain Data\n\n**Setup**\n1. Open **Config — EDIT ME** and fill in every field (your own AgentLogic API key, your Bitcoin address, how many largest UTXOs to list, alert webhook).\n2. Leave the API key as the Config value only — no credentials are stored in this workflow.\n3. Activate the workflow. Every run **always sends** its report — this is a report, not a change alert, so there is no baseline and no silent first run.\n\n**Cost:** US$0.002 per run (one GET /btc-utxos call), weekly by default.\n\nSee README.md for field-by-field setup, webhook help, and costs.",
+        "height": 380,
+        "width": 520,
+        "color": 4
+      },
+      "id": "36df3d08-d9c4-4d7e-ab70-c29e24ab996a",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "11186819-d8bb-4110-b576-9f29b9274b27",
+      "name": "Schedule — Weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e65a5e00-0790-435c-a271-bed49cb41201",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "36dff0bd-12a2-42d3-b83a-df719b276009",
+              "name": "walletAddress",
+              "value": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+              "type": "string"
+            },
+            {
+              "id": "d6cb881b-dec4-4ef6-beed-38dfea6740fb",
+              "name": "topUtxoCount",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "66cbc63e-0c16-43e7-a324-40c0399c3459",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "87702b92-77a5-4d72-97af-d6532d8b2948",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/btc-utxos?address=' + $('Config — EDIT ME').first().json.walletAddress }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d3597120-13ac-49ea-931f-0f81f12d38c3",
+      "name": "Get BTC UTXOs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Format UTXO Report\n// GET /btc-utxos returns the address's current UTXO set (list capped at\n// 100 entries by the API; totals always cover the full set) with no\n// sorting. The largest UTXOs are picked here by comparing valueSats as\n// BigInt, because satoshi values can exceed the safe float range.\nconst config = $('Config — EDIT ME').first().json;\nconst d = $input.first().json || {};\nconst utxos = Array.isArray(d.utxos) ? d.utxos.slice() : [];\nconst topN = Math.max(1, Number(config.topUtxoCount || 5));\n\nutxos.sort((a, b) => {\n  const av = BigInt(a.valueSats || '0');\n  const bv = BigInt(b.valueSats || '0');\n  return av === bv ? 0 : (av < bv ? 1 : -1);\n});\nconst largest = utxos.slice(0, topN);\n\nconst lines = [];\nlines.push('Weekly BTC UTXO Report — ' + (d.address || config.walletAddress));\nlines.push('Network: ' + (d.network || 'bitcoin') + '  Address type: ' + (d.addressType || 'n/a'));\nlines.push('');\nlines.push('UTXO set');\nlines.push('- Total UTXOs: ' + (d.totalUtxos !== undefined ? d.totalUtxos : 'n/a') + ' (' + (d.confirmedCount !== undefined ? d.confirmedCount : 'n/a') + ' confirmed, ' + (d.unconfirmedCount !== undefined ? d.unconfirmedCount : 'n/a') + ' unconfirmed)');\nlines.push('- Total value: ' + (d.total !== undefined ? d.total : 'n/a') + ' BTC (' + (d.totalSats !== undefined ? d.totalSats : 'n/a') + ' sats)');\nlines.push('- Listed in this report: ' + (d.count !== undefined ? d.count : utxos.length) + (d.truncated ? ' (API list capped at 100 entries; totals above cover the full set)' : ''));\nlines.push('');\nlines.push('Largest UTXOs (top ' + topN + ')');\nif (utxos.length === 0) {\n  lines.push('- No UTXOs: this address currently holds no unspent outputs, so the total value is zero.');\n}\nfor (const u of largest) {\n  lines.push(\n    '- ' + (u.value !== undefined ? u.value : '?') + ' BTC (' + (u.valueSats !== undefined ? u.valueSats : '?') + ' sats)' +\n    ' | ' + (u.txid || '') + ':' + (u.vout !== null && u.vout !== undefined ? u.vout : '?') +\n    ' | ' + (u.confirmed ? 'confirmed' + (u.blockHeight !== null && u.blockHeight !== undefined ? ', block ' + u.blockHeight : '') : 'unconfirmed')\n  );\n}\n\nreturn [{ json: { alertText: lines.join('\\n'), walletAddress: config.walletAddress, totalUtxos: d.totalUtxos !== undefined ? d.totalUtxos : null, total: d.total !== undefined ? d.total : null } }];\n",
+        "options": {}
+      },
+      "id": "0599a7dd-bd3d-4298-bc9c-93a92a752684",
+      "name": "Format UTXO Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config — EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "aee6fcdb-4653-4803-b99a-d64049f1c077",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule — Weekly": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get BTC UTXOs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get BTC UTXOs": {
+      "main": [
+        [
+          {
+            "node": "Format UTXO Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format UTXO Report": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
