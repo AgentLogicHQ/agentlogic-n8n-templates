@@ -1,0 +1,247 @@
+{
+  "active": false,
+  "connections": {
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send Digest",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Split Token List",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET Token Profile": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Digest",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger \u2014 Daily": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config \u2014 EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Split Token List": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET Token Profile",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "instanceId": "",
+    "templateCredsSetupCompleted": true
+  },
+  "name": "AgentLogic \u2014 Polygon Token Profile Screener",
+  "nodes": [
+    {
+      "id": "239f8dd4-0eb9-555e-8179-066ba8d412fe",
+      "name": "Sticky Note \u2014 Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## AgentLogic \u2014 Polygon Token Profile Screener\n\nScreens a list of Polygon mainnet tokens once a day and posts one digest to your alert webhook.\n\n### Setup (5 minutes)\n1. Open **Config \u2014 EDIT ME** and replace every placeholder:\n   - `apiKey` \u2014 your own AgentLogic API key (`al1_<keyId>_<secret>`). It goes in the `X-API-Key` header, bypasses the x402 payment challenge, and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n   - `tokens` \u2014 comma-separated token contract addresses, one profile call per token. The shipped defaults are EXAMPLES: USDC and WETH on Polygon mainnet.\n   - `chain` \u2014 chain slug, default `polygon` (Polygon mainnet, chainId 137). This template is preconfigured for Polygon.\n   - `alertWebhookUrl` \u2014 a Discord/Slack (or similar) incoming webhook URL that accepts `{\"text\": \"...\"}`.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n### Cost\nUS$0.005 per token per run. The 2 example tokens = US$0.01/run = US$0.01/day on the default daily schedule.\n\n### Honest notes\n- Activity is window activity over a bounded block window returned by the API \u2014 it is **not** a holder count.\n- A token with no usable pool reports `price.found: false` and the digest says \"no usable pool\" \u2014 no price is ever fabricated. A token whose profile call fails outright is listed as \"could not screen\".\n- This template always sends its digest \u2014 it is a daily report, not a change alert.\n- Core n8n nodes only. No custom or community packages.",
+        "height": 520,
+        "width": 460
+      },
+      "position": [
+        -80,
+        300
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "8ba86e4c-7e11-54d6-86f3-40408e17e98a",
+      "name": "Schedule Trigger \u2014 Daily",
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "daysInterval": 1,
+              "field": "days",
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "position": [
+        460,
+        300
+      ],
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2
+    },
+    {
+      "id": "4c139ae2-3650-52e3-82cb-701c6b89e8c6",
+      "name": "Config \u2014 EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-api-key",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            },
+            {
+              "id": "cfg-tokens",
+              "name": "tokens",
+              "type": "string",
+              "value": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359, 0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619"
+            },
+            {
+              "id": "cfg-chain",
+              "name": "chain",
+              "type": "string",
+              "value": "polygon"
+            },
+            {
+              "id": "cfg-alert-webhook-url",
+              "name": "alertWebhookUrl",
+              "type": "string",
+              "value": "https://REPLACE_ME/incoming-webhook"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        680,
+        300
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "c4f7a3ea-6e62-58ba-b16f-c652c8b613c0",
+      "name": "Split Token List",
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst tokens = String(cfg.tokens || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (tokens.length === 0) {\n  throw new Error('Config \u2014 EDIT ME: tokens is empty. Add at least one comma-separated token address.');\n}\n\nreturn tokens.map((token) => ({\n  json: {\n    token,\n    chain: cfg.chain || 'polygon',\n    apiKey: cfg.apiKey,\n    alertWebhookUrl: cfg.alertWebhookUrl,\n  },\n}));",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        900,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "1d9b81bf-7cd2-57a3-91a5-6eb4921c4c6c",
+      "name": "GET Token Profile",
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        },
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $json.token }}"
+            },
+            {
+              "name": "chain",
+              "value": "={{ $json.chain }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "sendQuery": true,
+        "url": "https://chain-data-api.agentlogic.workers.dev/token-profile"
+      },
+      "position": [
+        1120,
+        300
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "3de2a6e8-9795-5cee-a4cb-296fc4231c10",
+      "name": "Build Digest",
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// The HTTP response replaces each item's JSON, so read the webhook URL\n// back from the Config node instead of expecting it on the items.\nlet alertWebhookUrl = '';\ntry {\n  alertWebhookUrl = $('Config \u2014 EDIT ME').first().json.alertWebhookUrl || '';\n} catch (e) {\n  alertWebhookUrl = '';\n}\n\nconst lines = [];\nlines.push('AgentLogic \u2014 Polygon Token Profile Screener (Polygon mainnet)');\nlines.push(items.length + (items.length === 1 ? ' token screened' : ' tokens screened'));\nlines.push('');\n\nfor (const item of items) {\n  const d = item.json || {};\n  const info = d.info || {};\n  const price = d.price || {};\n  const activity = d.activity || {};\n\n  if (d.ok === false || d.error || d.found === false) {\n    lines.push('\u2014 ' + (d.token || 'Unknown token') + ' \u2014');\n    lines.push('could not screen' + (d.error ? ' \u2014 ' + d.error : (d.note ? ' \u2014 ' + d.note : '')));\n    lines.push('');\n    continue;\n  }\n\n  const label = info.name\n    ? info.name + (info.symbol ? ' (' + info.symbol + ')' : '')\n    : (info.symbol || d.token || 'Unknown token');\n\n  lines.push('\u2014 ' + label + ' \u2014');\n  lines.push('Chain: ' + (d.chain || 'unknown') + (d.token ? '  Token: ' + d.token : ''));\n\n  if (price.found) {\n    lines.push('Price: $' + price.priceUsd + (price.source ? ' (source: ' + price.source + ')' : ''));\n  } else {\n    lines.push('Price: no usable pool');\n    if (price.note) lines.push('Price note: ' + price.note);\n  }\n\n  if (activity && (activity.transferCount !== undefined || activity.windowBlocks !== undefined)) {\n    lines.push(\n      'Activity (window: ' + (activity.windowBlocks ?? 'unknown') + ' blocks' +\n      (activity.fromBlock !== undefined && activity.toBlock !== undefined\n        ? ', ' + activity.fromBlock + '\u2013' + activity.toBlock\n        : '') +\n      '): ' + (activity.transferCount ?? 'unknown') + ' transfers, ' +\n      (activity.uniqueSenders ?? 'unknown') + ' unique senders, ' +\n      (activity.uniqueReceivers ?? 'unknown') + ' unique receivers'\n    );\n    if (activity.note) lines.push('Activity note: ' + activity.note);\n  } else {\n    lines.push('Activity: not reported by the API for this token');\n    if (activity && activity.note) lines.push('Activity note: ' + activity.note);\n  }\n\n  if (d.note) lines.push('Note: ' + d.note);\n  lines.push('');\n}\n\nreturn [{ json: { alertText: lines.join('\\n').trim(), alertWebhookUrl } }];",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        1340,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "891f620f-675c-5a3c-86b0-d677d1ef6be5",
+      "name": "Send Digest",
+      "parameters": {
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alertText }) }}",
+        "method": "POST",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "url": "={{ $json.alertWebhookUrl }}"
+      },
+      "position": [
+        1560,
+        300
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    }
+  ],
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "tags": []
+}
