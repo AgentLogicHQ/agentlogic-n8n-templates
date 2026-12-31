@@ -1,0 +1,385 @@
+{
+  "name": "AgentLogic \u2014 Arbitrum Portfolio Digest",
+  "nodes": [
+    {
+      "id": "d2121dc1-d6ee-5c31-a69d-0f7294966a64",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "content": "## AgentLogic \u2014 Arbitrum Portfolio Digest\n\nOne digest a day covering every wallet in Config: native ETH balance on Arbitrum One (chainId 42161) plus each tracked token balance on Arbitrum.\n\n### Setup (5 minutes)\n1. Open **Config \u2014 EDIT ME** and replace every placeholder:\n   - `apiKey` \u2014 your own AgentLogic API key (`al1_<keyId>_<secret>`). It goes in the `X-API-Key` header, bypasses the x402 payment challenge, and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n   - `wallets` \u2014 comma-separated wallet addresses, one `/balances` call per wallet.\n   - `tokens` \u2014 comma-separated ERC-20 token contract addresses, or leave empty. Ships with the verified Arbitrum-mainnet USDC and WETH contract addresses as examples. One `/token-balance` call per wallet x token pair, with `chain=arbitrum`.\n   - `chain` \u2014 fixed to `arbitrum` in this template. The native balance is filtered from the `/balances` response to the `arbitrum` entry; token balances are read with `chain=arbitrum`.\n   - `alertWebhookUrl` \u2014 a Discord/Slack (or similar) incoming webhook URL that accepts `{\"text\": \"...\"}`.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n### Cost\nUS$0.003 per wallet (`/balances`) + US$0.002 per wallet x token pair (`/token-balance`).\n2 wallets + 2 tokens = 2 x $0.003 + 4 x $0.002 = **US$0.014/run**.\n\n### Honest notes\n- `/balances` has no chain parameter in the API: one call returns the native balance on all five supported chains, and the digest filters the response to the `arbitrum` entry. The other four entries are read but not reported.\n- `/token-balance` returns no token symbol, so token lines name the contract address.\n- A failed read is listed in the digest as unavailable / could not read \u2014 never silently dropped and never fabricated.\n- This digest always sends, every run. There is no baseline and no change detection.\n- Core n8n nodes only. No custom or community packages.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "ff689a46-526b-5b27-b4b6-ccf05699a0e4",
+      "name": "Schedule Trigger \u2014 Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e39091ff-23b4-51bd-b75d-83d482db9673",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-p-api-key",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "cfg-p-wallets",
+              "name": "wallets",
+              "value": "0xYOUR_WALLET_ADDRESS_1, 0xYOUR_WALLET_ADDRESS_2",
+              "type": "string"
+            },
+            {
+              "id": "cfg-p-tokens",
+              "name": "tokens",
+              "value": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831, 0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+              "type": "string"
+            },
+            {
+              "id": "cfg-p-chain",
+              "name": "chain",
+              "value": "arbitrum",
+              "type": "string"
+            },
+            {
+              "id": "cfg-p-alert-webhook-url",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/incoming-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "eba6e54a-8303-5715-a311-f615ab84ba91",
+      "name": "Split Wallets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst wallets = String(cfg.wallets || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (wallets.length === 0) {\n  throw new Error('Config \u2014 EDIT ME: wallets is empty. Add at least one comma-separated wallet address.');\n}\n\nreturn wallets.map((wallet) => ({\n  json: {\n    wallet,\n    chain: cfg.chain || 'arbitrum',\n    apiKey: cfg.apiKey,\n    alertWebhookUrl: cfg.alertWebhookUrl,\n  },\n}));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "444c6b01-e3fd-536e-a5c8-97319a505afa",
+      "name": "Get Balances",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/balances",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "address",
+              "value": "={{ $json.wallet }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "3f4a0cf3-0611-58bb-b5c0-b5e8a16b2476",
+      "name": "Split Token Pairs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Runs after Get Balances. The balances responses are read back by the\n// digest node by name, so this node only has to emit the wallet x token\n// work items for the token-balance stage (or one sentinel item when no\n// tokens are configured, so the run still reaches the digest).\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst wallets = String(cfg.wallets || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\nconst tokens = String(cfg.tokens || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (tokens.length === 0) {\n  return [{ json: { noTokens: true } }];\n}\n\nconst out = [];\nfor (const wallet of wallets) {\n  for (const token of tokens) {\n    out.push({\n      json: {\n        wallet,\n        token,\n        chain: cfg.chain || 'arbitrum',\n        apiKey: cfg.apiKey,\n        alertWebhookUrl: cfg.alertWebhookUrl,\n      },\n    });\n  }\n}\nreturn out;",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d2febef3-f0ae-54ce-9de7-c6165060f213",
+      "name": "Has Tokens?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a2111111-1111-4111-8111-111111111107-cond",
+              "leftValue": "={{ $json.token }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "9c37e631-5e89-5351-b6ce-f85bb7425a58",
+      "name": "Get Token Balances",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        180
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/token-balance",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "address",
+              "value": "={{ $json.wallet }}"
+            },
+            {
+              "name": "token",
+              "value": "={{ $json.token }}"
+            },
+            {
+              "name": "chain",
+              "value": "={{ $json.chain }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "18dce239-afab-5bac-9810-07094214553e",
+      "name": "Build Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config \u2014 EDIT ME').first().json;\nconst chain = cfg.chain || 'arbitrum';\nconst alertWebhookUrl = cfg.alertWebhookUrl || '';\n\nconst wallets = String(cfg.wallets || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\nconst tokens = String(cfg.tokens || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\n// Native balances: one /balances response per wallet. That endpoint\n// takes no chain parameter \u2014 it returns the native balance on all five\n// chains \u2014 so the digest picks the entry for the configured chain.\nlet balResponses = [];\ntry {\n  balResponses = $('Get Balances').all().map((i) => i.json || {});\n} catch (e) {\n  balResponses = [];\n}\nconst balByWallet = {};\nfor (const r of balResponses) {\n  if (r && r.address) balByWallet[String(r.address).toLowerCase()] = r;\n}\n\n// Token balances: the node may not have run at all (no tokens configured).\nlet tokResponses = [];\ntry {\n  tokResponses = $('Get Token Balances').all().map((i) => i.json || {});\n} catch (e) {\n  tokResponses = [];\n}\nconst tokByWallet = {};\nfor (const r of tokResponses) {\n  if (r && r.address && r.token) {\n    const key = String(r.address).toLowerCase();\n    if (!tokByWallet[key]) tokByWallet[key] = [];\n    tokByWallet[key].push(r);\n  }\n}\n\nconst lines = [];\nlines.push('AgentLogic \u2014 Arbitrum Portfolio Digest');\nlines.push('Chain: ' + chain + ' (Arbitrum One, chainId 42161) \u00b7 ' + wallets.length + (wallets.length === 1 ? ' wallet' : ' wallets') + ' \u00b7 ' + tokens.length + (tokens.length === 1 ? ' token' : ' tokens') + ' tracked');\nlines.push('');\n\nfor (const wallet of wallets) {\n  lines.push('\u2014 ' + wallet + ' \u2014');\n  const resp = balByWallet[wallet.toLowerCase()];\n  if (!resp) {\n    lines.push('Native balance: not returned by the API for this wallet');\n  } else {\n    const entry = (resp.balances || []).find((b) => b.chain === chain);\n    if (!entry) {\n      lines.push('Native balance: no entry for chain ' + chain + ' in the /balances response');\n    } else if (entry.error) {\n      lines.push('Native balance (' + (entry.symbol || '') + '): could not read \u2014 ' + entry.error);\n    } else {\n      lines.push('Native balance: ' + entry.balance + ' ' + (entry.symbol || ''));\n    }\n  }\n\n  if (tokens.length === 0) {\n    lines.push('Token balances: none configured');\n  } else {\n    const rows = tokByWallet[wallet.toLowerCase()] || [];\n    for (const token of tokens) {\n      const t = rows.find((r) => String(r.token).toLowerCase() === token.toLowerCase());\n      if (!t) {\n        lines.push('Token ' + token + ': unavailable \\u2014 not returned by the API for this wallet');\n      } else if (t.ok === false || t.balance === undefined || t.balance === null) {\n        lines.push('Token ' + t.token + ': could not read' + (t.error ? ' \\u2014 ' + t.error : ''));\n      } else {\n        lines.push('Token ' + t.token + ': ' + t.balance + ' (raw ' + t.balanceRaw + ', ' + t.decimals + ' decimals)');\n      }\n    }\n  }\n  lines.push('');\n}\n\nreturn [{ json: { alertText: lines.join('\\n').trim(), alertWebhookUrl } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "cbed512b-ab4e-5ebf-8d36-3f3fec7b81d8",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alertText }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger \u2014 Daily": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Split Wallets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Wallets": {
+      "main": [
+        [
+          {
+            "node": "Get Balances",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Balances": {
+      "main": [
+        [
+          {
+            "node": "Split Token Pairs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Token Pairs": {
+      "main": [
+        [
+          {
+            "node": "Has Tokens?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Balances": {
+      "main": [
+        [
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Tokens?": {
+      "main": [
+        [
+          {
+            "node": "Get Token Balances",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
