@@ -59,9 +59,16 @@
       "main": [
         [
           {
-            "index": 0,
+            "node": "Confirmed Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Not Confirmed Output",
-            "type": "main"
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -155,7 +162,7 @@
       "id": "77c7219e-b360-5e65-b74a-90d2bb56ce98",
       "name": "Build Receipt Query",
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nif (input.tx) params.set('tx', String(input.tx));\nif (input.authorizer) params.set('authorizer', String(input.authorizer));\nif (input.nonce) params.set('nonce', String(input.nonce));\nif (input.payTo) params.set('payTo', String(input.payTo));\nif (input.amount !== undefined && input.amount !== null && input.amount !== '') params.set('amount', String(input.amount));\nif (input.chain) params.set('chain', String(input.chain));\nif (input.fromBlock !== undefined && input.fromBlock !== null && input.fromBlock !== '') params.set('fromBlock', String(input.fromBlock));\nif (input.toBlock !== undefined && input.toBlock !== null && input.toBlock !== '') params.set('toBlock', String(input.toBlock));\nreturn [{ json: { ...input, receiptQueryString: params.toString() } }];"
+        "jsCode": "const rawInput = $input.first().json;\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nif (input.tx) params.set('tx', String(input.tx));\nif (input.authorizer) params.set('authorizer', String(input.authorizer));\nif (input.nonce) params.set('nonce', String(input.nonce));\nif (input.payTo) params.set('payTo', String(input.payTo));\nif (input.amount !== undefined && input.amount !== null && input.amount !== '') params.set('amount', String(input.amount));\nif (input.chain) params.set('chain', String(input.chain));\nif (input.fromBlock !== undefined && input.fromBlock !== null && input.fromBlock !== '') params.set('fromBlock', String(input.fromBlock));\nif (input.toBlock !== undefined && input.toBlock !== null && input.toBlock !== '') params.set('toBlock', String(input.toBlock));\nreturn [{ json: { ...input, receiptQueryString: params.toString() } }];"
       },
       "position": [
         320,
