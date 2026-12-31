@@ -1,0 +1,317 @@
+{
+  "name": "AgentLogic — Domain Mailcheck",
+  "nodes": [
+    {
+      "id": "d3111111-1111-4111-8111-111111111101",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        -120
+      ],
+      "parameters": {
+        "content": "## Domain Mailcheck\n\n**Setup**\n1. Open the **Config — EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `domain-mailcheck`\n- Expected JSON payload:\n```json\n{\n  \"domain\": \"example.com\"\n}\n```\n`domain` is required. A full URL on the domain is also accepted by the API; its hostname is used.\n\n**Cost:** US$0.005 per /mailcheck call.\n\n**Key caveat:** the Site Intel source accepts the `X-API-Key` header, but self-serve key marketing covers Chain Data and Fetch + Extract only. A key not registered for Site Intel gets the x402 payment challenge instead.\n\n**Honest note:** DKIM is best effort. The API probes 12 common selectors; finding none does NOT prove DKIM is absent, and the verdict says so.",
+        "height": 460,
+        "width": 420,
+        "color": 4
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111102",
+      "name": "Webhook — Domain Mailcheck",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "domain-mailcheck",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "d3111111-2222-4222-8222-222222222301"
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111103",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        80,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-d3-api-key",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111104",
+      "name": "Build Mailcheck Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst body = input.body && typeof input.body === 'object' ? input.body : {};\nconst domain = String(input.domain || body.domain || input.url || body.url || '').trim();\nif (!domain) {\n  throw new Error('Webhook payload is missing the required \"domain\" field, e.g. {\"domain\": \"example.com\"}');\n}\nconst params = new URLSearchParams();\nparams.set('domain', domain);\nreturn [{ json: { ...input, requestedDomain: domain, mailcheckQueryString: params.toString() } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111105",
+      "name": "GET /mailcheck",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        },
+        "url": "=https://site-intel-api.agentlogic.workers.dev/mailcheck?{{ $json.mailcheckQueryString }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111106",
+      "name": "Format Verdicts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const d = $input.first().json || {};\nconst build = $('Build Mailcheck Query').first().json;\nconst requestedDomain = build.requestedDomain || '';\nconst errText = typeof d.error === 'string' ? d.error\n  : (d.error && typeof d.error.message === 'string' ? d.error.message : null);\nif (d.ok !== true) {\n  const error = errText || 'the mail check did not complete';\n  return [{ json: {\n    decision: 'failed',\n    ok: false,\n    checkType: 'domain-mailcheck',\n    domain: requestedDomain,\n    error,\n    reportText: 'Mail check FAILED for ' + requestedDomain + ': ' + error,\n  } }];\n}\nconst mx = d.mx || {};\nconst spf = d.spf || {};\nconst dmarc = d.dmarc || {};\nconst dkim = d.dkim || {};\nconst issues = Array.isArray(d.issues) ? d.issues : [];\nconst probed = Array.isArray(dkim.probedSelectors) ? dkim.probedSelectors.length : 0;\nconst verdicts = {\n  receivesMail: mx.present === true,\n  mx: mx.present\n    ? 'present: ' + (Array.isArray(mx.records) ? mx.records : []).map((r) => r.exchange + ' (priority ' + r.priority + ')').join(', ')\n    : 'missing: the domain publishes no MX records and cannot receive mail',\n  spf: spf.present\n    ? 'present' + (spf.allMechanism ? ', ends ' + spf.allMechanism : ', no all mechanism') + (spf.redirectTo ? ', redirects to ' + spf.redirectTo : '')\n    : 'missing',\n  dmarc: dmarc.present\n    ? 'present' + (dmarc.policy ? ', policy p=' + dmarc.policy : ', no p= policy parsed') + (dmarc.subdomainPolicy ? ', subdomain policy sp=' + dmarc.subdomainPolicy : '') + (dmarc.pct !== null && dmarc.pct !== undefined ? ', pct=' + dmarc.pct : '') + (dmarc.reportingUriPresent ? ', aggregate reporting URI present' : ', no aggregate reporting URI')\n    : 'missing',\n  dkim: dkim.found\n    ? 'found under selector \"' + dkim.selector + '\"'\n    : 'not found under the ' + probed + ' probed selectors: DKIM cannot be determined from DNS alone and may exist under a selector that was not probed',\n};\nconst lines = [];\nlines.push('Mail check for ' + d.domain);\nlines.push('MX: ' + verdicts.mx);\nlines.push('SPF: ' + verdicts.spf);\nlines.push('DMARC: ' + verdicts.dmarc);\nlines.push('DKIM: ' + verdicts.dkim);\nlines.push('');\nif (issues.length) {\n  lines.push('Issues (' + issues.length + '):');\n  issues.forEach((i) => lines.push('- [' + i.severity + '] ' + i.type + ': ' + i.summary));\n} else {\n  lines.push('Issues: none');\n}\nreturn [{ json: {\n  decision: 'ok',\n  ok: true,\n  checkType: 'domain-mailcheck',\n  domain: d.domain,\n  verdicts,\n  issues,\n  reportText: lines.join('\\n'),\n  mailcheckResponse: d,\n} }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111107",
+      "name": "Check OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d3111111-1111-4111-8111-111111111107-cond",
+              "leftValue": "={{ $json.decision }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "ok"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111108",
+      "name": "Verdict Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { ok: true, checkType: r.checkType, domain: r.domain, verdicts: r.verdicts, issues: r.issues, reportText: r.reportText } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111109",
+      "name": "Failed Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        140
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { ok: false, checkType: r.checkType, domain: r.domain, error: r.error, reportText: r.reportText } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111110",
+      "name": "Respond — Verdicts",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1520,
+        -120
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      }
+    },
+    {
+      "id": "d3111111-1111-4111-8111-111111111111",
+      "name": "Respond — Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1520,
+        140
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — Domain Mailcheck": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Build Mailcheck Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Mailcheck Query": {
+      "main": [
+        [
+          {
+            "node": "GET /mailcheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /mailcheck": {
+      "main": [
+        [
+          {
+            "node": "Format Verdicts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Verdicts": {
+      "main": [
+        [
+          {
+            "node": "Check OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verdict Output": {
+      "main": [
+        [
+          {
+            "node": "Respond — Verdicts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed Output": {
+      "main": [
+        [
+          {
+            "node": "Respond — Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check OK?": {
+      "main": [
+        [
+          {
+            "node": "Verdict Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failed Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
