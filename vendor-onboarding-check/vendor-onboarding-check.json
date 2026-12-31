@@ -1,0 +1,326 @@
+{
+  "name": "Vendor Onboarding Check \u2014 AgentLogic Business Verify + Site Intel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Vendor Onboarding Check \u2014 AgentLogic Business Verify + Site Intel\n\nWebhook-triggered two-API onboarding check. POST a domain (and optionally a business name); the workflow runs Business Verify `/verify` and Site Intel `/mailcheck` and responds with one combined onboarding summary.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and set your own AgentLogic API key (`al1_...`). It goes in the `X-API-Key` header on both calls. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it to register the production webhook URL.\n\n**Cost:** US$0.025 per check (see README.md).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "1fb208a3-282c-4f61-adb9-32f6f4d7714a",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agentlogic-vendor-onboarding",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "76552a4b-b0ad-48ff-9002-66ac5105f49a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5247f168-3b57-48af-a4ba-3e7113fc9b78",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "406620bf-62cd-4599-972c-c9d1b3bdea65",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __pairs = (obj) => Object.keys(obj).map((k) => [k, obj[k]]);\nconst __qs = (pairs) => pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');\nconst rawInput = $('Webhook').first().json || {};\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst fail = (msg) => [{ json: { ok: false, error: msg } }];\nlet domain = String(input.domain || input.url || '').trim().toLowerCase();\ndomain = domain.replace(/^https?:\\/\\//, '').split('/')[0].split(':')[0].replace(/^www\\./, '');\nconst url = String(input.url || (domain ? 'https://' + domain : '')).trim();\nconst name = String(input.name || input.businessName || '').trim();\nif (!domain || !domain.includes('.')) return fail('Missing or invalid \"domain\": send a domain like \"example.com\" (or a \"url\" for the business website).');\nconst verifyParams = { url };\nif (name) verifyParams.name = name;\nconst verifyUrl = 'https://business-verify-api.agentlogic.workers.dev/verify?' + __qs(__pairs(verifyParams));\nconst mailUrl = 'https://site-intel-api.agentlogic.workers.dev/mailcheck?' + __qs(__pairs({ domain }));\nreturn [{ json: { ok: true, domain, url, name, verifyUrl, mailUrl } }];",
+        "options": {}
+      },
+      "id": "9cab6f41-a707-47ec-93aa-bf6ea2eb6f6c",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a2552790-9b6e-4940-a97f-85455d7200b9",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "8a727c3a-036e-43a6-a818-da1ab1fd290f",
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.verifyUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "59063064-f79f-4dda-b031-4266c80fc8a8",
+      "name": "Call Verify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Validate Input').first().json.mailUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "1eb6c1d5-aad3-49ac-be21-7d33b708058c",
+      "name": "Call Mailcheck",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst verify = $('Call Verify').first().json || {};\nconst mail = $input.first().json || {};\nconst build = $('Validate Input').first().json;\nconst verdicts = [];\nfor (const key of ['canada', 'usa']) { if (verify[key] && verify[key].verdict) verdicts.push(key + ': ' + verify[key].verdict); }\nconst topFlaws = Array.isArray(verify.topFlaws) ? verify.topFlaws : [];\nconst mx = mail.mx || {}; const spf = mail.spf || {}; const dmarc = mail.dmarc || {};\nconst lines = ['Vendor Onboarding Check',\n  'Business: ' + (build.name || 'not given'),\n  'Website: ' + (build.url || 'unknown'),\n  'Site exists: ' + (verify.exists === true ? 'yes' : verify.exists === false ? 'no' : 'unknown') + ', live: ' + (verify.live === true ? 'yes' : verify.live === false ? 'no' : 'unknown') + (verify.httpStatus != null ? ' (HTTP ' + verify.httpStatus + ')' : ''),\n  'Website flaw class: ' + (verify.flawClass || 'unknown') + (topFlaws.length ? ' \u2014 top flaw: [' + (topFlaws[0].severity || '?') + '] ' + (topFlaws[0].summary || '') : ''),\n  'Registry verdicts: ' + (verdicts.length ? verdicts.join(', ') : 'none returned (registry checks need identifier parameters; see the Business Verify templates)'),\n  'Mail: MX ' + (mx.present ? 'present' : 'missing') + ', SPF ' + (spf.present ? 'present' : 'missing') + ', DMARC ' + (dmarc.present ? 'present' : 'missing')];\nreturn [{ json: { ok: verify.ok !== false, exists: verify.exists != null ? verify.exists : null, live: verify.live != null ? verify.live : null, flawClass: verify.flawClass || null, domain: build.domain, text: lines.join('\\n') } }];",
+        "options": {}
+      },
+      "id": "9322f2ac-d13d-42ae-9821-b295f922dd19",
+      "name": "Combine Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "9ce2ac9d-3c49-40f1-b29f-d9a6fadaa1e8",
+      "name": "Respond \u2014 Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: false, error: $input.first().json.error || 'invalid input' } }];",
+        "options": {}
+      },
+      "id": "5713cf99-4dee-48eb-b90b-9f69bfda74f4",
+      "name": "Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "862d9ba1-e323-499a-b471-89390c628332",
+      "name": "Respond \u2014 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Call Verify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Verify": {
+      "main": [
+        [
+          {
+            "node": "Call Mailcheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Mailcheck": {
+      "main": [
+        [
+          {
+            "node": "Combine Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Results": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
