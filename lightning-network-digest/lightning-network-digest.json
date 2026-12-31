@@ -1,0 +1,290 @@
+{
+  "name": "Lightning Network Digest — AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Lightning Network Digest — AgentLogic Chain Data\n\n**Setup**\n1. Open **Config — EDIT ME** and fill in every field (your own AgentLogic API key, alert webhook, and optionally one Lightning node pubkey to watch).\n2. Leave the API key as the Config value only — no credentials are stored in this workflow.\n3. Activate the workflow. Every run **always sends** one compiled digest — this is a digest, not a change alert, so there is no baseline and no silent first run.\n4. Leave **nodePubkey** empty to skip the /ln-node call (and its cost); fill it in to add a watched-node section to the digest.\n\n**Cost:** US$0.002 per run without a watched node, US$0.004 with one.\n\nSee README.md for field-by-field setup, webhook help, and costs.",
+        "height": 380,
+        "width": 520,
+        "color": 4
+      },
+      "id": "813cb166-4f8d-4e8c-aa70-2b7e1cc107df",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "06716cfb-3ce2-4e8b-8d2d-12c492b40f52",
+      "name": "Schedule — Weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4a9f1376-b124-46be-a8c7-d34389760018",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "85dadba1-2c42-4eb9-a36e-35699e3d0611",
+              "name": "nodePubkey",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cb09853a-f7e6-45b7-b457-0e8e555bdb5b",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "371f15d3-fad8-498c-9538-58ed66445cec",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/ln-stats",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "17538ed0-6358-42a7-89a1-f3a399ed86b3",
+      "name": "Get LN Stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8191e09e-c628-405e-99f6-1f721bbf422c",
+              "leftValue": "={{ $('Config — EDIT ME').first().json.nodePubkey }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "726063d0-b478-4dff-a9f0-48c8dd62427f",
+      "name": "Has Node Pubkey?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/ln-node?pubkey=' + $('Config — EDIT ME').first().json.nodePubkey }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config — EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9065a73b-5af6-4977-9818-66b6fe149be8",
+      "name": "Get LN Node",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Build Digest\n// Compiles the /ln-stats response (and the /ln-node response, when a\n// node pubkey was configured and that call ran) into one digest\n// message. This is a digest, not a change alert: it always sends.\nconst config = $('Config — EDIT ME').first().json;\nconst stats = $('Get LN Stats').first().json || {};\nconst wantNode = Boolean(String(config.nodePubkey || '').trim());\n\nlet node = null;\nif (wantNode) {\n  try { node = $('Get LN Node').first().json || null; } catch (e) { node = null; }\n}\n\nconst lines = [];\nlines.push('Weekly Lightning Network Digest');\nlines.push('Network: ' + (stats.network || 'lightning') + (stats.snapshotAdded ? '  Snapshot: ' + stats.snapshotAdded : ''));\nlines.push('');\nlines.push('Network totals');\nlines.push('- Channels: ' + (stats.channelCount !== null && stats.channelCount !== undefined ? stats.channelCount : 'n/a'));\nlines.push('- Nodes: ' + (stats.nodeCount !== null && stats.nodeCount !== undefined ? stats.nodeCount : 'n/a'));\nlines.push('- Total capacity: ' + (stats.totalCapacity !== undefined ? stats.totalCapacity : 'n/a') + ' BTC (' + (stats.totalCapacitySats !== undefined ? stats.totalCapacitySats : 'n/a') + ' sats)');\nlines.push('- Average channel capacity: ' + (stats.avgCapacitySats !== null && stats.avgCapacitySats !== undefined ? stats.avgCapacitySats + ' sats' : 'n/a'));\nlines.push('- Median channel capacity: ' + (stats.medianCapacitySats !== null && stats.medianCapacitySats !== undefined ? stats.medianCapacitySats + ' sats' : 'n/a'));\nlines.push('- Node networks: ' + (stats.clearnetNodes !== null && stats.clearnetNodes !== undefined ? stats.clearnetNodes : 'n/a') + ' clearnet, ' + (stats.torNodes !== null && stats.torNodes !== undefined ? stats.torNodes : 'n/a') + ' Tor, ' + (stats.unannouncedNodes !== null && stats.unannouncedNodes !== undefined ? stats.unannouncedNodes : 'n/a') + ' unannounced');\n\nif (wantNode) {\n  lines.push('');\n  lines.push('Watched node');\n  if (!node) {\n    lines.push('- Node lookup did not run or returned nothing for pubkey ' + config.nodePubkey + '.');\n  } else if (node.found === false) {\n    lines.push('- Not found: no Lightning node is known for pubkey ' + (node.pubkey || config.nodePubkey) + '.');\n  } else {\n    lines.push('- Alias: ' + (node.alias || 'n/a') + '  Pubkey: ' + (node.pubkey || config.nodePubkey));\n    lines.push('- Capacity: ' + (node.capacity !== undefined ? node.capacity : 'n/a') + ' BTC (' + (node.capacitySats !== undefined ? node.capacitySats : 'n/a') + ' sats)');\n    lines.push('- Channels: ' + (node.channelCount !== null && node.channelCount !== undefined ? node.channelCount : 'n/a') + ' active (' + (node.openedChannelCount !== null && node.openedChannelCount !== undefined ? node.openedChannelCount : 'n/a') + ' opened, ' + (node.closedChannelCount !== null && node.closedChannelCount !== undefined ? node.closedChannelCount : 'n/a') + ' closed)');\n    const place = [node.city, node.country].filter(Boolean).join(', ');\n    lines.push('- Location: ' + (place ? place + (node.countryCode ? ' (' + node.countryCode + ')' : '') : 'not announced'));\n    lines.push('- First seen: ' + (node.firstSeenIso || 'n/a') + '  Last updated: ' + (node.updatedAtIso || 'n/a'));\n  }\n}\n\nreturn [{ json: { alertText: lines.join('\\n'), nodeWatched: wantNode } }];\n",
+        "options": {}
+      },
+      "id": "eaec7fd3-ad38-4943-b61c-7fa8a16a4dfe",
+      "name": "Build Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config — EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0c23e4b3-35d9-4599-af49-71f023316960",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule — Weekly": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get LN Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get LN Stats": {
+      "main": [
+        [
+          {
+            "node": "Has Node Pubkey?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Node Pubkey?": {
+      "main": [
+        [
+          {
+            "node": "Get LN Node",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get LN Node": {
+      "main": [
+        [
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
