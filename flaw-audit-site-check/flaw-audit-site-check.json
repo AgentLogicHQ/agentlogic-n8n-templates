@@ -1,0 +1,271 @@
+{
+  "name": "Flaw Audit Site Check",
+  "nodes": [
+    {
+      "id": "00185152-0000-4000-8000-000000185152",
+      "name": "Sticky Note \u2014 Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Flaw Audit Site Check\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Set `mode`: `audit` = full POST /audit (US$0.05), `lite` = GET /check (US$0.01).\n3. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `flaw-audit-site-check`\n- Body: `{ \"url\": \"https://example.com\" }`\n\n**Cost:** US$0.05 (audit) or US$0.01 (lite) per call.",
+        "height": 380,
+        "width": 560
+      },
+      "position": [
+        -700,
+        -160
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "00000101-0000-4000-8000-000000000101",
+      "name": "Webhook \u2014 Flaw Audit Site Check",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "flaw-audit-site-check",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "00000102-0000-4000-8000-000000000102"
+    },
+    {
+      "id": "00000103-0000-4000-8000-000000000103",
+      "name": "Config \u2014 EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0000001-0000-4000-8000-000000000001",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            },
+            {
+              "id": "c0000002-0000-4000-8000-000000000002",
+              "name": "mode",
+              "type": "string",
+              "value": "audit"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "00000104-0000-4000-8000-000000000104",
+      "name": "Mode Is Audit?",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d0000-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.mode }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "audit"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2
+    },
+    {
+      "id": "00000105-0000-4000-8000-000000000105",
+      "name": "POST /audit",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "method": "POST",
+        "url": "https://flaw-audit-api.agentlogic.workers.dev/audit",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $('Config \u2014 EDIT ME').first().json.url }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "position": [
+        560,
+        -140
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "00000106-0000-4000-8000-000000000106",
+      "name": "GET /check",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "url": "=https://flaw-audit-api.agentlogic.workers.dev/check?url={{ encodeURIComponent($('Config \u2014 EDIT ME').first().json.url || '') }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "position": [
+        560,
+        140
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "00000107-0000-4000-8000-000000000107",
+      "name": "Format Result",
+      "parameters": {
+        "jsCode": "const cfg = $('Config \u2014 EDIT ME').first().json;\nconst mode = (cfg.mode || 'audit').toLowerCase() === 'lite' ? 'lite' : 'audit';\nconst url = cfg.url || '';\nconst resp = $input.first().json || {};\nlet flaws = [];\nif (mode === 'audit') {\n  flaws = (Array.isArray(resp.flaws) ? resp.flaws : []).map((f) => ({\n    type: f.type || null, severity: f.severity || null,\n    summary: f.summary || null, evidence: f.evidence !== undefined ? f.evidence : null,\n  }));\n} else {\n  // Lite /check returns topFlaws WITHOUT evidence (source: audit.js auditLite).\n  flaws = (Array.isArray(resp.topFlaws) ? resp.topFlaws : []).map((f) => ({\n    type: f.type || null, severity: f.severity || null,\n    summary: f.summary || null, evidence: null,\n  }));\n}\nconst score = resp.score !== undefined ? resp.score : null;\nconst flawCount = resp.flawCount !== undefined ? resp.flawCount : flaws.length;\nlet summary;\nif (resp.ok === false) {\n  summary = 'Flaw check for ' + url + ' (' + mode + ') failed: ' + (resp.error || 'unknown error');\n} else if (flaws.length === 0) {\n  summary = 'No flaws found for ' + url + ' (' + mode + ' mode). Score: ' + score + '/100.';\n} else {\n  summary = url + ' (' + mode + ' mode) scored ' + score + '/100 with ' + flawCount + ' flaw(s): ' +\n    flaws.map((f) => '[' + (f.severity || '?') + '] ' + (f.summary || f.type || 'flaw')).join('; ');\n}\nreturn [{ json: { url: resp.url || url, mode, ok: resp.ok !== false, score, flawCount, flaws, summary, error: resp.error || null } }];\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        820,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000108-0000-4000-8000-000000000108",
+      "name": "Respond to Webhook",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1080,
+        0
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "connections": {
+    "Webhook \u2014 Flaw Audit Site Check": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config \u2014 EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mode Is Audit?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "POST /audit": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Format Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /check": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Format Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Format Result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond to Webhook",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Mode Is Audit?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "POST /audit",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "GET /check",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
