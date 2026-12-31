@@ -1,0 +1,404 @@
+{
+  "name": "Full Due Diligence Check \u2014 AgentLogic",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Full Due Diligence Check \u2014 AgentLogic (4 APIs)\n\nWebhook-triggered full due-diligence sweep. POST a domain (plus an optional business name and URL); the workflow runs Business Verify `/verify`, Flaw Audit `/audit`, and Site Intel `/stack` + `/seo`, and responds with one combined report.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and set your own AgentLogic API key (`al1_...`). It goes in the `X-API-Key` header on all four calls. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it to register the production webhook URL.\n\n**Cost:** US$0.14 per check (see README.md).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "a2249ccf-ac71-4711-afb8-effe90763e95",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agentlogic-full-due-diligence",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "86fb6850-e2ae-4bf0-8952-9905e1fae98b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1216f809-58cc-4e09-9779-e3d5699354b5",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f118da2f-76ae-49e6-9b0e-259cc4706e30",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __pairs = (obj) => Object.keys(obj).map((k) => [k, obj[k]]);\nconst __qs = (pairs) => pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');\nconst rawInput = $('Webhook').first().json || {};\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst fail = (msg) => [{ json: { ok: false, error: msg } }];\nlet domain = String(input.domain || '').trim().toLowerCase();\ndomain = domain.replace(/^https?:\\/\\//, '').split('/')[0].split(':')[0].replace(/^www\\./, '');\nconst url = String(input.url || (domain ? 'https://' + domain : '')).trim();\nconst name = String(input.name || input.businessName || '').trim();\nif (!domain || !domain.includes('.')) return fail('Missing or invalid \"domain\": send a domain like \"example.com\".');\nif (!/^https?:\\/\\//i.test(url)) return fail('Invalid \"url\": send a full URL starting with http:// or https:// (or omit it to default to https:// + domain).');\nconst verifyParams = { url };\nif (name) verifyParams.name = name;\nreturn [{ json: { ok: true, domain, url, name,\n  verifyUrl: 'https://business-verify-api.agentlogic.workers.dev/verify?' + __qs(__pairs(verifyParams)),\n  auditUrl: 'https://flaw-audit-api.agentlogic.workers.dev/audit?' + __qs(__pairs({ url })),\n  stackUrl: 'https://site-intel-api.agentlogic.workers.dev/stack?' + __qs(__pairs({ url })),\n  seoUrl: 'https://site-intel-api.agentlogic.workers.dev/seo?' + __qs(__pairs({ url })) } }];",
+        "options": {}
+      },
+      "id": "ba94b1ef-e544-43d3-9f60-b197658f0a13",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "12be28d3-eec2-495b-883f-d464edb8127b",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "8b10ca6f-2e9e-41f5-a09f-9413b2732fda",
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.verifyUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "fc34ae0b-626b-492e-a654-085efbada770",
+      "name": "Call Verify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://flaw-audit-api.agentlogic.workers.dev/audit",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $('Validate Input').first().json.url }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "b344e4eb-3949-49c9-a726-5b342905295a",
+      "name": "Call Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Validate Input').first().json.stackUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "6de60c06-152f-44b5-b461-b9f350082aec",
+      "name": "Call Stack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Validate Input').first().json.seoUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "88655f87-f9e3-49d2-8643-30b92a84f57e",
+      "name": "Call SEO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst verify = $('Call Verify').first().json || {};\nconst audit = $('Call Audit').first().json || {};\nconst stack = $('Call Stack').first().json || {};\nconst seo = $input.first().json || {};\nconst build = $('Validate Input').first().json;\nconst verdicts = [];\nfor (const key of ['canada', 'usa']) { if (verify[key] && verify[key].verdict) verdicts.push(key + ': ' + verify[key].verdict); }\nconst flaws = Array.isArray(audit.flaws) ? audit.flaws : [];\nconst libLabels = (Array.isArray(stack.libraries) ? stack.libraries : []).map((l) => ((l && l.name) || 'unknown') + (l && l.version ? '@' + l.version : ''));\nconst seoTitle = seo.title && typeof seo.title === 'object' ? (seo.title.text || null) : (typeof seo.title === 'string' ? seo.title : null);\nconst lines = ['Full Due Diligence',\n  'Business: ' + (build.name || 'not given') + ' (' + (build.domain || 'unknown') + ')',\n  'Verify: site exists ' + (verify.exists === true ? 'yes' : verify.exists === false ? 'no' : 'unknown') + ', live ' + (verify.live === true ? 'yes' : verify.live === false ? 'no' : 'unknown') + ', flaw class ' + (verify.flawClass || 'unknown') + '; registry: ' + (verdicts.length ? verdicts.join(', ') : 'none returned'),\n  'Audit score: ' + (audit.score != null ? audit.score + '/100' : 'unknown') + ' (' + (audit.flawCount != null ? audit.flawCount : flaws.length) + ' flaws)',\n  'SEO score: ' + (seo.score != null ? seo.score + '/100' : 'unknown') + ', title: ' + (seoTitle || 'none'),\n  'Stack: platform ' + (stack.platform || 'none detected') + (libLabels.length ? ', libraries ' + libLabels.slice(0, 10).join(', ') : '')];\nreturn [{ json: { ok: verify.ok !== false, exists: verify.exists != null ? verify.exists : null, live: verify.live != null ? verify.live : null, flawClass: verify.flawClass || null, auditScore: audit.score != null ? audit.score : null, seoScore: seo.score != null ? seo.score : null, text: lines.join('\\n') } }];",
+        "options": {}
+      },
+      "id": "dd469d80-cbcf-4077-9169-f27fe0dbe32e",
+      "name": "Combine Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "1ad413be-c29f-40db-b3a0-00352a7aa866",
+      "name": "Respond \u2014 Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: false, error: $input.first().json.error || 'invalid input' } }];",
+        "options": {}
+      },
+      "id": "ee0efab7-675c-4e9d-967e-b287c9e6ccc3",
+      "name": "Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "9e70c054-5cc0-48f2-9888-7951fce801bc",
+      "name": "Respond \u2014 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Call Verify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Verify": {
+      "main": [
+        [
+          {
+            "node": "Call Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Audit": {
+      "main": [
+        [
+          {
+            "node": "Call Stack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Stack": {
+      "main": [
+        [
+          {
+            "node": "Call SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call SEO": {
+      "main": [
+        [
+          {
+            "node": "Combine Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Results": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
