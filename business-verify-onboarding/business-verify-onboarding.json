@@ -179,7 +179,7 @@
       "id": "a4444444-4444-4444-8444-444444444444",
       "name": "Build Verify Query",
       "parameters": {
-        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('url', input.websiteUrl || '');\nif (input.businessName) params.set('name', input.businessName);\nif (input.bn) params.set('bn', String(input.bn));\nif (input.province) params.set('province', input.province);\nif (input.country) params.set('country', input.country);\nif (input.state) params.set('state', input.state);\nif (input.ein) params.set('ein', input.ein);\nreturn [{ json: { ...input, verifyQueryString: params.toString() } }];"
+        "jsCode": "const rawInput = $input.first().json;\nconst input = { ...rawInput, ...(rawInput.body || {}) };\nconst __pairs = []; const params = { set: (k, v) => { __pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }, toString: () => __pairs.join('&') };\nparams.set('url', input.websiteUrl || '');\nif (input.businessName) params.set('name', input.businessName);\nif (input.bn) params.set('bn', String(input.bn));\nif (input.province) params.set('province', input.province);\nif (input.country) params.set('country', input.country);\nif (input.state) params.set('state', input.state);\nif (input.ein) params.set('ein', input.ein);\nreturn [{ json: { ...input, verifyQueryString: params.toString() } }];"
       },
       "position": [
         320,
