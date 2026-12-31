@@ -1,0 +1,36 @@
+# AgentLogic — pay-per-call APIs for AI agents and automation
+
+AgentLogic is a set of small APIs that AI agents and automation workflows can call without an account, a signup flow, or a sales call. Every call is paid one of two ways: per call via the x402 protocol (USDC on Base), or with an API key sent as the `X-API-Key` header (key format `al1_...`), which bypasses the per-call payment challenge and counts calls against the key's monthly quota.
+
+## The five APIs
+
+- Chain Data API — https://chain-data-api.agentlogic.workers.dev
+  On-chain reads: wallet and token balances, transfers, token prices and profiles, gas, contract reads, ENS, Bitcoin (balances, transactions, UTXOs, fees, cost basis), Lightning Network stats and invoice decoding, Solana balances and transactions, plus x402 helpers (/pay-preflight, /settlement-receipt). Chains: Base, Ethereum, Polygon, Arbitrum, Optimism, Solana, Bitcoin.
+- Fetch + Extract API — https://fetch-extract-api.agentlogic.workers.dev
+  Fetches a web page and returns its extracted text (GET /extract).
+- Business Verify API — https://business-verify-api.agentlogic.workers.dev
+  Business verification verdicts (GET /verify), including Canada and US registry checks.
+- Flaw Audit API — https://flaw-audit-api.agentlogic.workers.dev
+  Website flaw audits (POST /audit) and lite checks (GET /check) with a score and flaw list.
+- Site Intel API — https://site-intel-api.agentlogic.workers.dev
+  Website intelligence: tech stack (/stack), SEO fields (/seo), link checks (/links), mail setup (/mailcheck), and AI visibility (/ai-visibility).
+
+Per-call prices range from US$0.001 to US$0.10 depending on the route. Each template README below lists the exact per-run cost of its workflow.
+
+## n8n workflow templates (50)
+
+Fifty ready-to-import n8n workflows built on the APIs above, using core n8n nodes only (no custom or community packages). Categories: wallet and token watches, price and gas alerts, Bitcoin and Lightning reports, Ethereum-mainnet monitors, page change monitoring and digests, business verification, website flaw audits, and site intelligence snapshots. Ten are preconfigured for Ethereum mainnet.
+
+- Repository: https://github.com/AgentLogicHQ/agentlogic-n8n-templates
+- Machine-readable manifest (all 50 templates with slug, description, trigger, per-run cost, APIs, routes, chains, and a direct raw URL for each workflow JSON): https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/templates.json
+- Direct import: each workflow JSON is at https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/<slug>/<slug>.json — import it into n8n, put your API key in the "Config — EDIT ME" node (placeholder `al1_REPLACE_ME`), set your alert webhook, and activate.
+
+## API key
+
+An API key covering Chain Data and Fetch + Extract will be offered at US$2/month once live. Until then, and as an alternative at any time, every route can be paid per call via x402 with no key and no account.
+
+## Links
+
+- Templates repo: https://github.com/AgentLogicHQ/agentlogic-n8n-templates
+- Manifest: https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/templates.json
+- Introduction post on the n8n community forum: https://community.n8n.io/t/five-small-api-workflows-built-with-core-nodes-only-wallet-watch-token-price-alerts-token-screener-page-change-monitor-business-check/343786
