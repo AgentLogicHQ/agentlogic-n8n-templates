@@ -1,0 +1,307 @@
+{
+  "name": "AgentLogic \u2014 ETH Token Screener Combo",
+  "nodes": [
+    {
+      "id": "c3333333-3333-4333-8333-333333333301",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "content": "## AgentLogic \u2014 Token Screener Combo\n\nOne daily message combining a batch price read for up to 5 tokens with a full profile screen of one watch token.\n\n### Setup (5 minutes)\n1. Open **Config \u2014 EDIT ME** and replace every placeholder:\n   - `apiKey` \u2014 your own AgentLogic API key (`al1_...`), sent as the `X-API-Key` header. Never share a real key in a shared/exported workflow.\n   - `priceTokens` \u2014 comma-separated ERC-20 token addresses, **up to 5** (the `/token-prices` API maximum; the workflow errors rather than silently truncating a longer list).\n   - `watchToken` \u2014 ONE ERC-20 token address for the `/token-profile` deep screen.\n   - `chain` \u2014 chain slug, default `ethereum`.\n   - `alertWebhookUrl` \u2014 a Discord/Slack (or similar) incoming webhook URL that accepts `{\"text\": \"...\"}`.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n### Cost\n`/token-prices` US$0.005 (one call covers all listed tokens) + `/token-profile` US$0.005 = **US$0.01/run** (US$0.30 per 30 days).\n\n### Behaviour\n- This report **always sends**, every run \u2014 settled prices, `found: false` entries, and profile sections that could not be read are all reported as-is, never fabricated.\n- The profile's activity section is window activity (latest 2000 blocks), never a holder count \u2014 that is how the API labels it.\n- Core n8n nodes only. No custom or community packages.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "c3333333-3333-4333-8333-333333333302",
+      "name": "Schedule Trigger \u2014 Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c3333333-3333-4333-8333-333333333303",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3333333-3333-4333-8333-333333333303-f0",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "c3333333-3333-4333-8333-333333333303-f1",
+              "name": "priceTokens",
+              "value": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48, 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+              "type": "string"
+            },
+            {
+              "id": "c3333333-3333-4333-8333-333333333303-f2",
+              "name": "watchToken",
+              "value": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "type": "string"
+            },
+            {
+              "id": "c3333333-3333-4333-8333-333333333303-f3",
+              "name": "chain",
+              "value": "ethereum",
+              "type": "string"
+            },
+            {
+              "id": "c3333333-3333-4333-8333-333333333303-f4",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/incoming-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3333333-3333-4333-8333-333333333304",
+      "name": "Validate Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst tokens = String(cfg.priceTokens || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (tokens.length === 0) {\n  throw new Error('Config \u2014 EDIT ME: priceTokens is empty. Add 1 to 5 comma-separated token addresses.');\n}\nif (tokens.length > 5) {\n  throw new Error('Config \u2014 EDIT ME: priceTokens has ' + tokens.length + ' tokens. GET /token-prices accepts at most 5 per call; trim the list (the workflow will not silently drop tokens).');\n}\nif (!cfg.watchToken || !String(cfg.watchToken).trim()) {\n  throw new Error('Config \u2014 EDIT ME: watchToken is empty. Add the one token address for the /token-profile screen.');\n}\n\nreturn [{ json: {\n  tokensParam: tokens.join(','),\n  watchToken: String(cfg.watchToken).trim(),\n  chain: cfg.chain || 'ethereum',\n  apiKey: cfg.apiKey,\n  alertWebhookUrl: cfg.alertWebhookUrl,\n} }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3333333-3333-4333-8333-333333333305",
+      "name": "Get Token Prices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/token-prices",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tokens",
+              "value": "={{ $json.tokensParam }}"
+            },
+            {
+              "name": "chain",
+              "value": "={{ $json.chain }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3333333-3333-4333-8333-333333333306",
+      "name": "Get Token Profile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/token-profile",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Validate Config').first().json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $('Validate Config').first().json.watchToken }}"
+            },
+            {
+              "name": "chain",
+              "value": "={{ $('Validate Config').first().json.chain }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3333333-3333-4333-8333-333333333307",
+      "name": "Build Combo Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config \u2014 EDIT ME').first().json;\nconst chain = cfg.chain || 'ethereum';\nconst alertWebhookUrl = cfg.alertWebhookUrl || '';\n\nlet pricesResp = {};\ntry {\n  pricesResp = $('Get Token Prices').first().json || {};\n} catch (e) {\n  pricesResp = {};\n}\nconst profile = $input.first().json || {};\n\nconst lines = [];\nlines.push('AgentLogic \u2014 Token Screener Combo');\nlines.push('Chain: ' + chain);\nlines.push('');\n\n// ---- Batch prices (/token-prices) ----\nlines.push('\u2014 Batch prices \u2014');\nconst prices = Array.isArray(pricesResp.prices) ? pricesResp.prices : [];\nif (pricesResp.ok === false || pricesResp.error) {\n  lines.push('Price batch could not be read' + (pricesResp.error ? ' \u2014 ' + pricesResp.error : ''));\n} else if (prices.length === 0) {\n  lines.push('No price entries returned.');\n}\nfor (const p of prices) {\n  if (p.found === true && p.priceUsd !== null && p.priceUsd !== undefined) {\n    lines.push((p.symbol || p.token) + ': $' + p.priceUsd + (p.pool && p.pool.address ? ' (pool ' + p.pool.address + ')' : ''));\n  } else {\n    lines.push((p.symbol || p.token || 'unknown token') + ': no usable pool' + (p.note ? ' \u2014 ' + p.note : ''));\n  }\n}\nlines.push('');\n\n// ---- Watch token profile (/token-profile) ----\nconst info = profile.info || {};\nconst price = profile.price || {};\nconst activity = profile.activity || {};\nconst label = info.name ? info.name + (info.symbol ? ' (' + info.symbol + ')' : '') : (info.symbol || profile.token || 'Unknown token');\nlines.push('\u2014 Watch token profile: ' + label + ' \u2014');\nif (profile.ok === false || profile.error) {\n  lines.push('Profile could not be read' + (profile.error ? ' \u2014 ' + profile.error : ''));\n} else {\n  lines.push('Token: ' + (profile.token || cfg.watchToken || ''));\n  if (info.name || info.symbol) lines.push('Metadata: ' + (info.name || '?') + ' (' + (info.symbol || '?') + '), ' + (info.decimals ?? '?') + ' decimals, total supply ' + (info.totalSupply ?? '?'));\n  if (info.error) lines.push('Metadata note: ' + info.error);\n  if (price.found === true && price.priceUsd !== null && price.priceUsd !== undefined) {\n    lines.push('Price: $' + price.priceUsd + (price.source ? ' (source: ' + price.source + ')' : ''));\n  } else {\n    lines.push('Price: no usable pool' + (price.note ? ' \u2014 ' + price.note : ''));\n  }\n  if (activity.transferCount !== null && activity.transferCount !== undefined) {\n    lines.push('Activity (window: ' + (activity.windowBlocks ?? 'unknown') + ' blocks, ' + (activity.fromBlock ?? '?') + '\u2013' + (activity.toBlock ?? '?') + '): ' +\n      activity.transferCount + ' transfers, ' + (activity.uniqueSenders ?? 'unknown') + ' unique senders, ' + (activity.uniqueReceivers ?? 'unknown') + ' unique receivers');\n  } else {\n    lines.push('Activity: could not be read' + (activity.error ? ' \u2014 ' + activity.error : ''));\n  }\n  if (profile.note) lines.push('Note: ' + profile.note);\n}\n\nreturn [{ json: { alertText: lines.join('\\n').trim(), alertWebhookUrl } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3333333-3333-4333-8333-333333333308",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alertText }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger \u2014 Daily": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Validate Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Config": {
+      "main": [
+        [
+          {
+            "node": "Get Token Prices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Prices": {
+      "main": [
+        [
+          {
+            "node": "Get Token Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Token Profile": {
+      "main": [
+        [
+          {
+            "node": "Build Combo Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Combo Report": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
