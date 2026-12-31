@@ -1,0 +1,267 @@
+{
+  "name": "Polygon Gas Tracker \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Polygon Gas Tracker \u2014 AgentLogic Chain Data\n\nPolygon mainnet only (`chain=polygon`, chainId 137).\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key, gas threshold in gwei, alert webhook). The chain is fixed to `polygon`.\n2. Leave the API key as the Config value only \u2014 no credentials are stored in this workflow.\n3. Activate the workflow. The schedule defaults to every 15 minutes; change it in the **Schedule \u2014 Every 15 Minutes** node if you want a different cadence.\n4. Each run appends one reading to a history array in workflow static data, capped at the most recent 96 readings (24 hours at the default cadence).\n5. The **first run only stores a baseline** and sends no alert. Later runs alert only when gas crosses from above your threshold to at or below it \u2014 no repeat alerts while it stays cheap.\n\nSee README.md for field-by-field setup, webhook help, and per-run costs.",
+        "height": 360,
+        "width": 520,
+        "color": 4
+      },
+      "id": "08e210a3-86b0-40b6-a0ca-572e8f2c5009",
+      "name": "Sticky Note \u2014 Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "b9265f30-b87f-4cf8-a4de-bc230e6a5d6c",
+      "name": "Schedule \u2014 Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-apiKey",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "cfg-chain",
+              "name": "chain",
+              "value": "polygon",
+              "type": "string"
+            },
+            {
+              "id": "cfg-thresholdGwei",
+              "name": "thresholdGwei",
+              "value": 100,
+              "type": "number"
+            },
+            {
+              "id": "cfg-alertWebhookUrl",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "bd683d93-9e2a-4b6c-932b-4538d5ae71e0",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/gas?chain=' + ($('Config \u2014 EDIT ME').first().json.chain || 'polygon') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "52f1f1c9-1c19-4508-b4eb-51ed1ff8c6e7",
+      "name": "Get Gas Price",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Track History & Evaluate\n// Each input item is one /gas response for Polygon mainnet. The API\n// returns the gas price in both wei (gasPriceWei, a string) and gwei\n// (gasPriceGwei, a string with 9 decimals already applied), plus\n// baseFeePerGasWei (wei only \u2014 there is no gwei version of the base fee),\n// priorityFeeWei / priorityFeeGwei, and suggestedMaxFeePerGasWei.\n// This node reads gasPriceGwei directly and does no wei conversion.\nconst config = $('Config \u2014 EDIT ME').first().json;\nconst threshold = Number(config.thresholdGwei ?? 10);\nconst chain = String(config.chain || 'polygon');\n\nconst store = $getWorkflowStaticData('global');\nif (!store.polygonGasTracker || typeof store.polygonGasTracker !== 'object') {\n  store.polygonGasTracker = { history: [], wasBelow: false, initialized: false };\n}\nconst state = store.polygonGasTracker;\nif (!Array.isArray(state.history)) state.history = [];\n\nconst j = $input.first().json || {};\nconst gwei = j.gasPriceGwei !== undefined && j.gasPriceGwei !== null ? Number(j.gasPriceGwei) : null;\nconst reading = {\n  timestamp: new Date().toISOString(),\n  gasPriceGwei: gwei,\n  gasPriceWei: j.gasPriceWei !== undefined ? j.gasPriceWei : null,\n  baseFeePerGasWei: j.baseFeePerGasWei !== undefined ? j.baseFeePerGasWei : null,\n  priorityFeeWei: j.priorityFeeWei !== undefined ? j.priorityFeeWei : null,\n  priorityFeeGwei: j.priorityFeeGwei !== undefined && j.priorityFeeGwei !== null ? Number(j.priorityFeeGwei) : null,\n  suggestedMaxFeePerGasWei: j.suggestedMaxFeePerGasWei !== undefined ? j.suggestedMaxFeePerGasWei : null,\n};\nstate.history.push(reading);\nif (state.history.length > 96) state.history = state.history.slice(-96);\n\nconst isBelow = gwei !== null && Number.isFinite(threshold) && gwei <= threshold;\n\n// First run: store the baseline (history + current below/above state)\n// and send no alert, even if gas is already cheap.\nif (!state.initialized) {\n  state.wasBelow = isBelow;\n  state.initialized = true;\n  store.polygonGasTracker = state;\n  return [{ json: { alertNeeded: false, alertText: '', chain, gasPriceGwei: gwei, thresholdGwei: threshold, historyLength: state.history.length, note: 'Baseline stored on first run; no alert sent.' } }];\n}\n\n// Alert only on the crossing into cheap territory. While gas stays\n// below the threshold, wasBelow stays true and no further alert fires;\n// it must rise above the threshold again before the next alert.\nconst crossing = isBelow && !state.wasBelow;\nstate.wasBelow = isBelow;\nstore.polygonGasTracker = state;\n\nif (!crossing) {\n  return [{ json: { alertNeeded: false, alertText: '', chain, gasPriceGwei: gwei, thresholdGwei: threshold, historyLength: state.history.length } }];\n}\n\nconst lines = [\n  'Polygon Gas Tracker: Polygon mainnet gas just dropped to ' + gwei + ' gwei, at or below your ' + threshold + ' gwei threshold \u2014 a cheap execution window.',\n  '- gasPrice: ' + gwei + ' gwei (' + reading.gasPriceWei + ' wei)',\n];\nif (reading.baseFeePerGasWei !== null) lines.push('- baseFeePerGas: ' + reading.baseFeePerGasWei + ' wei');\nif (reading.priorityFeeGwei !== null) lines.push('- priorityFee: ' + reading.priorityFeeGwei + ' gwei');\nif (reading.suggestedMaxFeePerGasWei !== null) lines.push('- suggestedMaxFeePerGas: ' + reading.suggestedMaxFeePerGasWei + ' wei');\nreturn [{ json: { alertNeeded: true, alertText: lines.join('\\n'), chain, gasPriceGwei: gwei, thresholdGwei: threshold, historyLength: state.history.length } }];\n",
+        "options": {}
+      },
+      "id": "2f918fa5-fb64-4e83-8dba-5909066092f6",
+      "name": "Track History & Evaluate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "gas-cond-1",
+              "leftValue": "={{ $json.alertNeeded }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "1914cfc8-ea18-4df7-93fa-a3209b37c0e6",
+      "name": "Cheap Gas Crossing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d25215ae-db39-4254-9c4c-a4ff50ebd651",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b84229bf-9e17-44a0-b90e-96467fed1a94",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Get Gas Price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Gas Price": {
+      "main": [
+        [
+          {
+            "node": "Track History & Evaluate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Track History & Evaluate": {
+      "main": [
+        [
+          {
+            "node": "Cheap Gas Crossing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cheap Gas Crossing?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
