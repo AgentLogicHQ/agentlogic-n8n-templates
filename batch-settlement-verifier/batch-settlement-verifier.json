@@ -1,0 +1,314 @@
+{
+  "name": "AgentLogic — Batch Settlement Verifier",
+  "nodes": [
+    {
+      "id": "c3222222-2222-4222-8222-222222222201",
+      "name": "Sticky Note — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        300
+      ],
+      "parameters": {
+        "content": "## AgentLogic — Batch Settlement Verifier\n\nPolls `/settlement-receipt` for every tx hash in Config on a schedule, reports the settled ones, and flags any hash that stays unsettled past a configurable age.\n\n### Setup (5 minutes)\n1. Open **Config — EDIT ME** and replace every placeholder:\n   - `apiKey` — your own AgentLogic API key (`al1_...`), sent as the `X-API-Key` header. Never share a real key in a shared/exported workflow.\n   - `txHashes` — comma-separated settlement transaction hashes (0x + 64 hex chars). One `/settlement-receipt` call per hash per run.\n   - `chain` — chain slug, default `base`.\n   - `maxUnsettledAgeHours` — a hash first seen unsettled is flagged once its age passes this many hours (default 24).\n   - `alertWebhookUrl` — a Discord/Slack (or similar) incoming webhook URL that accepts `{\"text\": \"...\"}`.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n3. Remove a hash from Config once its settlement is confirmed — otherwise it is re-polled (and re-charged) every run.\n\n### Confirmed means (source-verified, same rule as the Settlement Receipt Verifier template)\n`settled === true` **and** `outcome === \"settled\"`. Other outcomes can carry `settled: true` (for example `settled_state_consumed_proof_outside_search_window`, corroboration mismatches) but they are NOT counted as confirmed here.\n\n### First-seen tracking\nFirst-seen times live in workflow static data (`$getWorkflowStaticData('global')`). A hash's first sighting is a **silent baseline**: it is recorded, not flagged. It is flagged only when a later run still finds it unsettled past `maxUnsettledAgeHours`. Confirmed hashes are dropped from the tracker.\n\n### Cost\nUS$0.005 per hash per run (`/settlement-receipt`). 10 hashes hourly = **US$0.05/run** (US$1.20/day).\n\n### Behaviour\nA report is sent only when at least one hash is confirmed or overdue on that run. Quiet runs (everything young and unsettled) send nothing.\nCore n8n nodes only. No custom or community packages.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222202",
+      "name": "Schedule Trigger — Hourly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222203",
+      "name": "Config — EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3222222-2222-4222-8222-222222222203-f0",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "c3222222-2222-4222-8222-222222222203-f1",
+              "name": "txHashes",
+              "value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+              "type": "string"
+            },
+            {
+              "id": "c3222222-2222-4222-8222-222222222203-f2",
+              "name": "chain",
+              "value": "base",
+              "type": "string"
+            },
+            {
+              "id": "c3222222-2222-4222-8222-222222222203-f3",
+              "name": "maxUnsettledAgeHours",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "c3222222-2222-4222-8222-222222222203-f4",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/incoming-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222204",
+      "name": "Split Hashes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst hashes = String(cfg.txHashes || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (hashes.length === 0) {\n  throw new Error('Config — EDIT ME: txHashes is empty. Add at least one comma-separated transaction hash.');\n}\n\nreturn hashes.map((tx) => ({\n  json: {\n    tx,\n    chain: cfg.chain || 'base',\n    apiKey: cfg.apiKey,\n    alertWebhookUrl: cfg.alertWebhookUrl,\n  },\n}));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222205",
+      "name": "GET /settlement-receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://chain-data-api.agentlogic.workers.dev/settlement-receipt",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tx",
+              "value": "={{ $json.tx }}"
+            },
+            {
+              "name": "chain",
+              "value": "={{ $json.chain }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222206",
+      "name": "Evaluate Settlements",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config — EDIT ME').first().json;\nconst chain = cfg.chain || 'base';\nconst alertWebhookUrl = cfg.alertWebhookUrl || '';\nconst maxAgeHours = Number(cfg.maxUnsettledAgeHours ?? 24);\nconst maxAgeMs = (Number.isFinite(maxAgeHours) && maxAgeHours > 0 ? maxAgeHours : 24) * 3600 * 1000;\nconst now = Date.now();\n\n// First-seen tracker in workflow static data: { <lowercase tx hash>: firstSeenEpochMs }.\n// A hash's first sighting is a silent baseline — recorded, never flagged\n// on that run. Confirmed hashes are removed from the tracker.\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.firstSeen || typeof staticData.firstSeen !== 'object') {\n  staticData.firstSeen = {};\n}\nconst firstSeen = staticData.firstSeen;\n\n// Pair responses with their hashes by item order (Split Hashes always\n// carries the hash; an error response may not echo it).\nlet splitItems = [];\ntry {\n  splitItems = $('Split Hashes').all().map((i) => i.json || {});\n} catch (e) {\n  splitItems = [];\n}\nconst results = $input.all();\n\nconst settledList = [];\nconst overdueList = [];\nconst youngList = [];\nconst errorList = [];\n\nresults.forEach((item, idx) => {\n  const d = item.json || {};\n  const tx = (splitItems[idx] && splitItems[idx].tx) || (d.proof && d.proof.tx_hash) || 'unknown hash';\n  const key = String(tx).toLowerCase();\n\n  // Confirmed requires BOTH, per the source-verified rule: other\n  // outcomes can carry settled: true without being a confirmed,\n  // proof-in-hand settlement.\n  const confirmed = d.settled === true && d.outcome === 'settled';\n\n  if (d.ok === false || d.error) {\n    errorList.push({ tx, error: d.error || 'API returned ok: false' });\n    if (firstSeen[key] === undefined) firstSeen[key] = now;\n    return;\n  }\n\n  if (confirmed) {\n    const proof = d.proof || {};\n    settledList.push({ tx, blockNumber: proof.block_number ?? null, amountRaw: proof.amount_raw ?? null, from: proof.from ?? null, to: proof.to ?? null });\n    delete firstSeen[key];\n    return;\n  }\n\n  if (firstSeen[key] === undefined) {\n    firstSeen[key] = now;\n    youngList.push({ tx, outcome: d.outcome || 'unknown', ageHours: 0, firstSeenRun: true });\n    return;\n  }\n\n  const ageMs = now - Number(firstSeen[key]);\n  const entry = { tx, outcome: d.outcome || 'unknown', ageHours: Math.round((ageMs / 3600000) * 10) / 10, firstSeenRun: false };\n  if (ageMs > maxAgeMs) overdueList.push(entry); else youngList.push(entry);\n});\nstaticData.firstSeen = firstSeen;\n\nconst shouldReport = settledList.length > 0 || overdueList.length > 0;\nconst lines = [];\nlines.push('AgentLogic — Batch Settlement Verifier');\nlines.push('Chain: ' + chain + ' · ' + results.length + (results.length === 1 ? ' hash' : ' hashes') + ' polled · unsettled age limit ' + (Number.isFinite(maxAgeHours) && maxAgeHours > 0 ? maxAgeHours : 24) + 'h');\nlines.push('');\nlines.push('SETTLED (' + settledList.length + '):');\nif (settledList.length === 0) lines.push('- none this run');\nfor (const s of settledList) lines.push('- ' + s.tx + (s.blockNumber !== null ? ' at block ' + s.blockNumber : '') + (s.amountRaw !== null ? ' · amount raw ' + s.amountRaw : '') + (s.from ? ' · ' + s.from + ' -> ' + (s.to || '?') : ''));\nlines.push('');\nlines.push('OVERDUE — still unsettled past the age limit (' + overdueList.length + '):');\nif (overdueList.length === 0) lines.push('- none');\nfor (const o of overdueList) lines.push('- ' + o.tx + ' · outcome: ' + o.outcome + ' · first seen ' + o.ageHours + 'h ago');\nlines.push('');\nlines.push('Unsettled, still within the age limit (' + youngList.length + '):');\nif (youngList.length === 0) lines.push('- none');\nfor (const y of youngList) lines.push('- ' + y.tx + ' · outcome: ' + y.outcome + (y.firstSeenRun ? ' · first seen this run (baseline recorded)' : ' · first seen ' + y.ageHours + 'h ago'));\nif (errorList.length > 0) {\n  lines.push('');\n  lines.push('Read errors (' + errorList.length + '):');\n  for (const e of errorList) lines.push('- ' + e.tx + ' — ' + e.error);\n}\n\nreturn [{ json: { shouldReport, alertText: shouldReport ? lines.join('\\n') : '', alertWebhookUrl,\n  settledCount: settledList.length, overdueCount: overdueList.length, youngCount: youngList.length, errorCount: errorList.length } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222207",
+      "name": "Report Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3222222-2222-4222-8222-222222222207-cond",
+              "leftValue": "={{ $json.shouldReport }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222208",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alertText }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "c3222222-2222-4222-8222-222222222209",
+      "name": "Nothing To Report",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1780,
+        420
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Trigger — Hourly": {
+      "main": [
+        [
+          {
+            "node": "Config — EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Split Hashes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Hashes": {
+      "main": [
+        [
+          {
+            "node": "GET /settlement-receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /settlement-receipt": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Settlements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Settlements": {
+      "main": [
+        [
+          {
+            "node": "Report Needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report Needed?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing To Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
