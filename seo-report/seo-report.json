@@ -1,0 +1,173 @@
+{
+  "name": "SEO Report",
+  "nodes": [
+    {
+      "id": "00185152-0000-4000-8000-000000185152",
+      "name": "Sticky Note — Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## SEO Report\n\n**Setup**\n1. Open **Config — EDIT ME** and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `seo-report`\n- Body: `{ \"url\": \"https://example.com\" }`\n\n**Route:** GET /seo on the Site Intel API.\n**Cost:** US$0.05 per call.",
+        "height": 420,
+        "width": 560
+      },
+      "position": [
+        -700,
+        -160
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "00000401-0000-4000-8000-000000000401",
+      "name": "Webhook — SEO Report",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "seo-report",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "00000402-0000-4000-8000-000000000402"
+    },
+    {
+      "id": "00000403-0000-4000-8000-000000000403",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0000001-0000-4000-8000-000000000001",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "00000404-0000-4000-8000-000000000404",
+      "name": "GET /seo",
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "method": "GET",
+        "url": "=https://site-intel-api.agentlogic.workers.dev/seo?url={{ encodeURIComponent($('Config — EDIT ME').first().json.url || '') }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "00000405-0000-4000-8000-000000000405",
+      "name": "Format Report",
+      "parameters": {
+        "jsCode": "const cfg = $('Config \\u2014 EDIT ME').first().json;\nconst url = cfg.url || '';\nconst resp = $input.first().json || {};\n// Source (site-intel src/intel.js seoAudit): title and description are\n// OBJECTS {present, text, length}, not plain strings. Handle a plain\n// string defensively too, and treat every field as optional: the\n// ok:false failure shape carries only {ok, url, error, durationMs}\n// (plus finalUrl/httpStatus when the page was reached).\nconst textOf = (v) => {\n  if (v === null || v === undefined) return null;\n  if (typeof v === 'string') return v;\n  if (typeof v === 'object') return v.text !== undefined ? v.text : null;\n  return null;\n};\nconst lenOf = (v) => {\n  if (v === null || v === undefined) return null;\n  if (typeof v === 'string') return v.length;\n  if (typeof v === 'object') return v.length !== undefined ? v.length : null;\n  return null;\n};\nconst title = textOf(resp.title);\nconst description = textOf(resp.description);\nconst headings = resp.headings && typeof resp.headings === 'object' ? resp.headings : null;\nconst issues = Array.isArray(resp.issues) ? resp.issues.map((i) => ({\n  type: (i && i.type) || null, severity: (i && i.severity) || null, summary: (i && i.summary) || null,\n})) : [];\nconst score = resp.score !== undefined ? resp.score : null;\nlet summary;\nif (resp.ok === false) {\n  summary = 'SEO report for ' + url + ' failed: ' + (resp.error || 'unknown error');\n} else if (issues.length === 0) {\n  summary = url + ' scored ' + score + '/100 with no SEO issues. Title: ' + (title || '(none)');\n} else {\n  summary = url + ' scored ' + score + '/100 with ' + issues.length + ' SEO issue(s): ' +\n    issues.map((i) => '[' + (i.severity || '?') + '] ' + (i.summary || i.type || 'issue')).join('; ');\n}\nreturn [{ json: {\n  url: resp.url || url,\n  ok: resp.ok !== false,\n  finalUrl: resp.finalUrl !== undefined ? resp.finalUrl : null,\n  httpStatus: resp.httpStatus !== undefined ? resp.httpStatus : null,\n  title, titleLength: lenOf(resp.title),\n  description, descriptionLength: lenOf(resp.description),\n  canonical: resp.canonical !== undefined ? resp.canonical : null,\n  robotsMeta: resp.robotsMeta !== undefined ? resp.robotsMeta : null,\n  viewport: resp.viewport !== undefined ? resp.viewport : null,\n  openGraph: resp.openGraph !== undefined ? resp.openGraph : null,\n  twitterCard: resp.twitterCard !== undefined ? resp.twitterCard : null,\n  headings,\n  h1Count: headings && headings.h1Count !== undefined ? headings.h1Count : null,\n  h1Texts: headings && Array.isArray(headings.h1Texts) ? headings.h1Texts : [],\n  images: resp.images !== undefined ? resp.images : null,\n  sitemap: resp.sitemap !== undefined ? resp.sitemap : null,\n  robotsTxt: resp.robotsTxt !== undefined ? resp.robotsTxt : null,\n  issues, issueCount: issues.length,\n  score, summary,\n  error: resp.error || null,\n  seoResponse: resp,\n} }];\n",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        560,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "00000406-0000-4000-8000-000000000406",
+      "name": "Respond to Webhook",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        800,
+        0
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "connections": {
+    "Webhook — SEO Report": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /seo",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /seo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Format Report",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Format Report": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond to Webhook",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
