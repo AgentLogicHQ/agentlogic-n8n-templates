@@ -1,0 +1,922 @@
+{
+  "name": "AgentLogic n8n Workflow Templates",
+  "generated": "2026-12-31",
+  "repo": "https://github.com/AgentLogicHQ/agentlogic-n8n-templates",
+  "manifest_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/templates.json",
+  "count": 50,
+  "templates": [
+    {
+      "slug": "ai-visibility-report",
+      "name": "AI Visibility Report",
+      "description": "Webhook-triggered one-shot AI-visibility report for a site; presents the scaled score together with coverage, since only website-verifiable criteria are scored",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Site Intel"
+      ],
+      "routes": [
+        "/ai-visibility"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/ai-visibility-report/ai-visibility-report.json",
+      "repo_path": "ai-visibility-report/",
+      "cost_note": "US$0.05 per call"
+    },
+    {
+      "slug": "allowance-monitor",
+      "name": "Allowance Monitor",
+      "description": "Watches one ERC-20 allowance (wallet + spender + token) and alerts on any change, including flips of the API's unlimited-approval flag \u2014 a security watch for standing approvals",
+      "trigger": "Hourly",
+      "cost_usd_per_run": 0.001,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/allowance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/allowance-monitor/allowance-monitor.json",
+      "repo_path": "allowance-monitor/",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "batch-settlement-verifier",
+      "name": "Batch Settlement Verifier",
+      "description": "Polls a list of tx hashes against the settlement-receipt lookup; reports settled ones and flags any still unsettled past a set age, measured from when the workflow first saw the hash",
+      "trigger": "Hourly",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/settlement-receipt"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/batch-settlement-verifier/batch-settlement-verifier.json",
+      "repo_path": "batch-settlement-verifier/",
+      "cost_note": "Hashes \u00d7 US$0.005",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "broken-link-audit",
+      "name": "Broken Link Audit",
+      "description": "On-demand Site Intel audit of a page's links (first 10 unique links \u2014 a hard API cap), returning the dead and redirecting ones as a report",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Site Intel"
+      ],
+      "routes": [
+        "/links"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/broken-link-audit/broken-link-audit.json",
+      "repo_path": "broken-link-audit/",
+      "cost_note": "US$0.01 per call"
+    },
+    {
+      "slug": "btc-fee-alert",
+      "name": "Bitcoin Fee Alert",
+      "description": "Reads recommended BTC fee rates plus a mempool summary; alerts when the recommended fee falls to/below a sat/vB threshold (optional mempool-clear condition)",
+      "trigger": "Every 30 minutes",
+      "cost_usd_per_run": 0.002,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/btc-fees",
+        "/btc-mempool"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/btc-fee-alert/btc-fee-alert.json",
+      "repo_path": "btc-fee-alert/",
+      "chains": [
+        "bitcoin"
+      ]
+    },
+    {
+      "slug": "btc-utxo-report",
+      "name": "BTC UTXO Report",
+      "description": "Weekly report for one Bitcoin address: UTXO count, total value, and the largest UTXOs from the returned set (the API caps the list at 100 and says so)",
+      "trigger": "Weekly on Monday at 09:00",
+      "cost_usd_per_run": 0.002,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/btc-utxos"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/btc-utxo-report/btc-utxo-report.json",
+      "repo_path": "btc-utxo-report/",
+      "chains": [
+        "bitcoin"
+      ]
+    },
+    {
+      "slug": "btc-wallet-watch",
+      "name": "BTC Wallet Watch",
+      "description": "Watches a Bitcoin address's balance and newest transactions; alerts on any balance change or a new transaction in the API's newest-first window",
+      "trigger": "Hourly",
+      "cost_usd_per_run": 0.004,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/btc-balance",
+        "/btc-txs"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/btc-wallet-watch/btc-wallet-watch.json",
+      "repo_path": "btc-wallet-watch/",
+      "chains": [
+        "bitcoin"
+      ]
+    },
+    {
+      "slug": "business-verify-batch",
+      "name": "Business Verify Batch Digest",
+      "description": "Scheduled batch: runs a configurable list of businesses through Business Verify and compiles one pass / review / check-failed digest",
+      "trigger": "Weekly on Monday at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Business Verify"
+      ],
+      "routes": [
+        "/verify"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/business-verify-batch/business-verify-batch.json",
+      "repo_path": "business-verify-batch/",
+      "cost_note": "US$0.02 per business (10 = US$0.20)"
+    },
+    {
+      "slug": "business-verify-lookup",
+      "name": "Business Verify Lookup",
+      "description": "Webhook-triggered Business Verify lookup returning the full raw verdict untouched, with the request echoed \u2014 the simple companion to the onboarding router",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Business Verify"
+      ],
+      "routes": [
+        "/verify"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/business-verify-lookup/business-verify-lookup.json",
+      "repo_path": "business-verify-lookup/",
+      "cost_note": "US$0.02 per check"
+    },
+    {
+      "slug": "business-verify-onboarding",
+      "name": "Business Verify Onboarding Check",
+      "description": "Webhook-triggered business check: website liveness/flaws plus optional Canada/US registry verdicts, routed to a \"verified\" or \"review\" branch with reasons",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Business Verify"
+      ],
+      "routes": [
+        "/verify"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/business-verify-onboarding/business-verify-onboarding.json",
+      "repo_path": "business-verify-onboarding/",
+      "cost_note": "US$0.02 per check"
+    },
+    {
+      "slug": "contract-value-monitor",
+      "name": "Contract Value Monitor",
+      "description": "Polls one contract view call (user-supplied calldata); decodes a single-word return as uint256 and alerts on any change, or in threshold mode only on a threshold crossing; silent baseline on first run",
+      "trigger": "Hourly",
+      "cost_usd_per_run": 0.002,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/contract-read"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/contract-value-monitor/contract-value-monitor.json",
+      "repo_path": "contract-value-monitor/",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "cost-basis-report",
+      "name": "Monthly Cost Basis Report",
+      "description": "Fetches the UTXO cost basis / unrealized P&L report for one Bitcoin address and always sends the formatted report (totals + per-UTXO breakdown)",
+      "trigger": "Monthly on day 1 at 09:00",
+      "cost_usd_per_run": 0.1,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/cost-basis"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/cost-basis-report/cost-basis-report.json",
+      "repo_path": "cost-basis-report/",
+      "chains": [
+        "bitcoin"
+      ]
+    },
+    {
+      "slug": "domain-mailcheck",
+      "name": "Domain Mailcheck",
+      "description": "Webhook-triggered mail-setup check for a domain: MX, SPF, DMARC verdicts, and a best-effort DKIM read (12 selectors probed; not-found is honestly reported as indeterminable)",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Site Intel"
+      ],
+      "routes": [
+        "/mailcheck"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/domain-mailcheck/domain-mailcheck.json",
+      "repo_path": "domain-mailcheck/",
+      "cost_note": "US$0.005 per call"
+    },
+    {
+      "slug": "ens-lookup",
+      "name": "ENS Profile Lookup",
+      "description": "Webhook-triggered ENS forward/reverse lookup; returns the resolved address (or name) as the webhook response, with a clean not-found shape",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/ens"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/ens-lookup/ens-lookup.json",
+      "repo_path": "ens-lookup/",
+      "cost_note": "US$0.003 per call",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-allowance-monitor",
+      "name": "ETH Allowance Monitor",
+      "description": "Mainnet approval security watch: polls one token allowance (wallet + spender) every 6 hours and alerts on any change, with revocations and finite\u2192unlimited changes flagged explicitly; values compared as BigInt strings, never floats",
+      "trigger": "Every 6 hours",
+      "cost_usd_per_run": 0.001,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/allowance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-allowance-monitor/eth-allowance-monitor.json",
+      "repo_path": "eth-allowance-monitor/",
+      "cost_note": "US$0.001 (US$0.004/day)",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-contract-monitor",
+      "name": "ETH Contract Monitor",
+      "description": "Polls one mainnet contract view call (user-supplied calldata; `totalSupply()` selector as the documented example); decodes single-word returns as uint256 and alerts on any change, or in threshold mode only on a crossing; multi-word returns compared as raw hex, change mode only",
+      "trigger": "Hourly",
+      "cost_usd_per_run": 0.002,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/contract-read"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-contract-monitor/eth-contract-monitor.json",
+      "repo_path": "eth-contract-monitor/",
+      "cost_note": "US$0.002 (US$0.048/day)",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-ens-wallet-lookup",
+      "name": "ETH ENS + Wallet Lookup",
+      "description": "Webhook-triggered: takes an ENS name or an address, resolves it via /ens (forward or reverse), then returns the /wallet-profile for that address as one combined profile response; not-found lookups return a clean shape with nothing fabricated",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/ens",
+        "/wallet-profile"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-ens-wallet-lookup/eth-ens-wallet-lookup.json",
+      "repo_path": "eth-ens-wallet-lookup/",
+      "cost_note": "US$0.008 per completed lookup (US$0.003 if the name does not resolve)",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-gas-tracker",
+      "name": "ETH Gas Tracker",
+      "description": "Logs each mainnet gas reading into a capped 96-reading history in static data; alerts once when gas crosses down to/below a gwei threshold (cheap execution window), re-arming only after it rises above again",
+      "trigger": "Every 15 minutes",
+      "cost_usd_per_run": 0.001,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/gas"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-gas-tracker/eth-gas-tracker.json",
+      "repo_path": "eth-gas-tracker/",
+      "cost_note": "US$0.001 (US$0.096/day)",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-portfolio-digest",
+      "name": "ETH Portfolio Digest",
+      "description": "Daily digest of mainnet ETH + listed token balances across a configurable wallet list; /balances returns all five chains in one call, so the digest filters to the ethereum entry; failed token reads are listed as unavailable, never dropped",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/balances",
+        "/token-balance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-portfolio-digest/eth-portfolio-digest.json",
+      "repo_path": "eth-portfolio-digest/",
+      "cost_note": "Wallets \u00d7 US$0.003 + pairs \u00d7 US$0.002 (2 wallets + 2 tokens = US$0.014)",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-token-balance-alert",
+      "name": "ETH Token Balance Alert",
+      "description": "Alerts when a mainnet wallet's holding of one token (default: USDC example) crosses a whole-token threshold in either direction; crossing-only (no repeat alerts while it stays on one side), decided by exact BigInt comparison of the raw balance against the decimals-scaled threshold",
+      "trigger": "Hourly",
+      "cost_usd_per_run": 0.002,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-balance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-token-balance-alert/eth-token-balance-alert.json",
+      "repo_path": "eth-token-balance-alert/",
+      "cost_note": "US$0.002 (US$0.048/day)",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-token-price-alert",
+      "name": "ETH Token Price Alert",
+      "description": "Polls spot prices for up to 5 mainnet tokens in one call (defaults: USDC, USDT, WETH examples); alerts when any moves more than a set % since the last run; `found:false` tokens are skipped, never priced",
+      "trigger": "Every 15 minutes",
+      "cost_usd_per_run": 0.005,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-prices"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-token-price-alert/eth-token-price-alert.json",
+      "repo_path": "eth-token-price-alert/",
+      "cost_note": "US$0.005 (US$0.48/day)",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-token-profile-screener",
+      "name": "ETH Token Profile Screener",
+      "description": "Screens a list of mainnet tokens (metadata, spot price, window transfer activity) and delivers one daily digest; unscreenable tokens are listed honestly as \"could not screen\"",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-profile"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-token-profile-screener/eth-token-profile-screener.json",
+      "repo_path": "eth-token-profile-screener/",
+      "cost_note": "US$0.005 per token",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-tx-watcher",
+      "name": "ETH Transaction Watcher",
+      "description": "Polls one mainnet transaction every 5 minutes until it has a receipt, then alerts exactly once (hash, status, block, gas used); \"confirmed\" means a receipt exists \u2014 the API returns no confirmation count",
+      "trigger": "Every 5 minutes",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/tx"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-tx-watcher/eth-tx-watcher.json",
+      "repo_path": "eth-tx-watcher/",
+      "cost_note": "US$0.002 per check until confirmed",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "eth-wallet-watch",
+      "name": "ETH Wallet Watch",
+      "description": "Watches a mainnet wallet's ETH balance (+ optional token balance) and inbound transfers; alerts on balance moves past a % threshold or new inbound transfers",
+      "trigger": "Hourly",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/balance",
+        "/token-transfers",
+        "/token-balance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/eth-wallet-watch/eth-wallet-watch.json",
+      "repo_path": "eth-wallet-watch/",
+      "cost_note": "US$0.003\u20130.005",
+      "chains": [
+        "ethereum"
+      ]
+    },
+    {
+      "slug": "flaw-audit-batch",
+      "name": "Flaw Audit Batch",
+      "description": "Scheduled batch of sites through the Flaw Audit lite check; one digest of flaw counts and top flaws per site (lite lists at most the top 3)",
+      "trigger": "Weekly on Monday at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Flaw Audit"
+      ],
+      "routes": [
+        "/check"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/flaw-audit-batch/flaw-audit-batch.json",
+      "repo_path": "flaw-audit-batch/",
+      "cost_note": "US$0.01 per site"
+    },
+    {
+      "slug": "flaw-audit-site-check",
+      "name": "Flaw Audit Site Check",
+      "description": "Webhook-triggered website flaw audit (full audit or lite check), returning the score and flaw list as the webhook response",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Flaw Audit"
+      ],
+      "routes": [
+        "/audit",
+        "/check"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/flaw-audit-site-check/flaw-audit-site-check.json",
+      "repo_path": "flaw-audit-site-check/",
+      "cost_note": "US$0.05 (audit) or US$0.01 (lite) per call"
+    },
+    {
+      "slug": "gas-alert",
+      "name": "Gas Alert",
+      "description": "Checks gas prices across the supported EVM chains each run; alerts when any chain's gas is at or below a gwei threshold",
+      "trigger": "Every 15 minutes",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/gas"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/gas-alert/gas-alert.json",
+      "repo_path": "gas-alert/",
+      "cost_note": "US$0.001 per chain (US$0.005 with all five)",
+      "chains": [
+        "base",
+        "ethereum",
+        "polygon",
+        "arbitrum",
+        "optimism"
+      ]
+    },
+    {
+      "slug": "headline-digest",
+      "name": "Headline Digest",
+      "description": "Daily Fetch + Extract over a configurable URL list; compiles each page's title + text snippet into one digest message (failed pages listed as \"could not extract\")",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Fetch + Extract"
+      ],
+      "routes": [
+        "/extract"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/headline-digest/headline-digest.json",
+      "repo_path": "headline-digest/",
+      "cost_note": "US$0.005 per URL"
+    },
+    {
+      "slug": "lightning-network-digest",
+      "name": "Lightning Network Digest",
+      "description": "Weekly digest of Lightning Network totals, plus one configured node's alias/capacity/channels when a pubkey is set",
+      "trigger": "Weekly on Monday at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/ln-stats",
+        "/ln-node"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/lightning-network-digest/lightning-network-digest.json",
+      "repo_path": "lightning-network-digest/",
+      "cost_note": "US$0.002 (US$0.004 with a watched node)",
+      "chains": [
+        "lightning"
+      ]
+    },
+    {
+      "slug": "ln-invoice-decoder",
+      "name": "LN Invoice Decoder",
+      "description": "Webhook-triggered BOLT11 invoice decode; returns the decoded fields (amount, payment hash, destination, expiry, description) as the webhook response",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/ln-decode"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/ln-invoice-decoder/ln-invoice-decoder.json",
+      "repo_path": "ln-invoice-decoder/",
+      "cost_note": "US$0.002 per call",
+      "chains": [
+        "lightning"
+      ]
+    },
+    {
+      "slug": "multi-wallet-token-watch",
+      "name": "Multi-Wallet Token Watch",
+      "description": "Watches one token's transfers across a configurable wallet list (one wallet-scoped call per wallet) and delivers one digest of movements",
+      "trigger": "Hourly",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-transfers"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/multi-wallet-token-watch/multi-wallet-token-watch.json",
+      "repo_path": "multi-wallet-token-watch/",
+      "cost_note": "Wallets \u00d7 US$0.002",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "multichain-health-digest",
+      "name": "Multichain Health Digest",
+      "description": "Daily digest of the latest block on each supported chain; flags any chain whose block has not advanced since the last run",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/block"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/multichain-health-digest/multichain-health-digest.json",
+      "repo_path": "multichain-health-digest/",
+      "cost_note": "US$0.001 per chain (US$0.005 for all five)",
+      "chains": [
+        "base",
+        "ethereum",
+        "polygon",
+        "arbitrum",
+        "optimism"
+      ]
+    },
+    {
+      "slug": "pay-preflight-guard",
+      "name": "Pay Preflight Guard",
+      "description": "Webhook-triggered pre-payment check; outputs go / no-go with the API's failing fields as reasons and inconclusive reads as warnings",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/pay-preflight"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/pay-preflight-guard/pay-preflight-guard.json",
+      "repo_path": "pay-preflight-guard/",
+      "cost_note": "US$0.002 per call"
+    },
+    {
+      "slug": "portfolio-digest",
+      "name": "Portfolio Digest",
+      "description": "Daily digest of native + listed token balances across a configurable wallet list, compiled into one message",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/balances",
+        "/token-balance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/portfolio-digest/portfolio-digest.json",
+      "repo_path": "portfolio-digest/",
+      "cost_note": "Wallets \u00d7 US$0.003 + pairs \u00d7 US$0.002 (2 wallets + 2 tokens = US$0.014)",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "seo-report",
+      "name": "SEO Report",
+      "description": "Webhook-triggered one-shot Site Intel SEO report for a site, returned as the webhook response",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Site Intel"
+      ],
+      "routes": [
+        "/seo"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/seo-report/seo-report.json",
+      "repo_path": "seo-report/",
+      "cost_note": "US$0.05 per call"
+    },
+    {
+      "slug": "settlement-receipt-verifier",
+      "name": "Settlement Receipt Verifier",
+      "description": "Seller-side: webhook takes a tx hash (or authorizer + nonce), checks the settlement receipt, and routes \"confirmed\" vs \"not confirmed\" outputs with the API's own proof fields",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/settlement-receipt"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/settlement-receipt-verifier/settlement-receipt-verifier.json",
+      "repo_path": "settlement-receipt-verifier/",
+      "cost_note": "US$0.005 per call",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "site-content-archiver",
+      "name": "Site Content Archiver",
+      "description": "Extracts every page in a configured URL list daily and POSTs each page's text to your own archive endpoint, stamped with the date; failed pages are listed, never fatal",
+      "trigger": "Daily at 03:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Fetch + Extract"
+      ],
+      "routes": [
+        "/extract"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/site-content-archiver/site-content-archiver.json",
+      "repo_path": "site-content-archiver/",
+      "cost_note": "US$0.005 per URL"
+    },
+    {
+      "slug": "site-intel-snapshot",
+      "name": "Site Intel Snapshot",
+      "description": "Daily Site Intel snapshot of one site (tech stack + SEO fields); alerts field-by-field when key fields change versus the stored previous snapshot",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": 0.07,
+      "apis_used": [
+        "Site Intel"
+      ],
+      "routes": [
+        "/stack",
+        "/seo"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/site-intel-snapshot/site-intel-snapshot.json",
+      "repo_path": "site-intel-snapshot/",
+      "cost_note": "US$0.07 (US$2.10 per 30 days)"
+    },
+    {
+      "slug": "solana-wallet-watch",
+      "name": "Solana Wallet Watch",
+      "description": "Watches a Solana wallet's SOL balance against a silent first-run baseline; optionally tracks known transaction signatures by status (the API has no address transaction listing)",
+      "trigger": "Hourly",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/sol-balance",
+        "/sol-tx"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/solana-wallet-watch/solana-wallet-watch.json",
+      "repo_path": "solana-wallet-watch/",
+      "cost_note": "US$0.002 + US$0.002 per known signature",
+      "chains": [
+        "solana"
+      ]
+    },
+    {
+      "slug": "stack-lookup",
+      "name": "Stack Lookup",
+      "description": "Webhook-triggered tech-stack lookup for a site; \"none detected\" is a normal answer when no signals match",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Site Intel"
+      ],
+      "routes": [
+        "/stack"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/stack-lookup/stack-lookup.json",
+      "repo_path": "stack-lookup/",
+      "cost_note": "US$0.02 per call"
+    },
+    {
+      "slug": "structured-page-extractor",
+      "name": "Structured Page Extractor",
+      "description": "Webhook-triggered page extraction; POSTs the extracted content as structured JSON to a configured endpoint, or returns it as the webhook response when no endpoint is set",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Fetch + Extract"
+      ],
+      "routes": [
+        "/extract"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/structured-page-extractor/structured-page-extractor.json",
+      "repo_path": "structured-page-extractor/",
+      "cost_note": "US$0.005 per call"
+    },
+    {
+      "slug": "token-balance-threshold",
+      "name": "Token Balance Threshold",
+      "description": "Watches a wallet's holding of one token; alerts when the balance crosses a set threshold in either direction (silent baseline on first run)",
+      "trigger": "Hourly",
+      "cost_usd_per_run": 0.002,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-balance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/token-balance-threshold/token-balance-threshold.json",
+      "repo_path": "token-balance-threshold/",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "token-info-lookup",
+      "name": "Token Info Lookup",
+      "description": "Webhook-triggered quick lookup combining token metadata and spot price in one response (two API calls; no single combined endpoint exists)",
+      "trigger": "Webhook (POST)",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-info",
+        "/token-price"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/token-info-lookup/token-info-lookup.json",
+      "repo_path": "token-info-lookup/",
+      "cost_note": "US$0.005 per call"
+    },
+    {
+      "slug": "token-price-alert",
+      "name": "Token Price Alert",
+      "description": "Polls spot prices for up to 5 tokens on one chain; alerts when any moves more than a set % since the last run",
+      "trigger": "Every 15 minutes",
+      "cost_usd_per_run": 0.005,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-prices"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/token-price-alert/token-price-alert.json",
+      "repo_path": "token-price-alert/",
+      "cost_note": "US$0.005 (US$0.48/day)",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "token-profile-screener",
+      "name": "Token Profile Screener",
+      "description": "Screens a list of tokens (metadata, spot price, window transfer activity) and delivers one digest message",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-profile"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/token-profile-screener/token-profile-screener.json",
+      "repo_path": "token-profile-screener/",
+      "cost_note": "US$0.005 per token",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "token-screener-combo",
+      "name": "Token Screener Combo",
+      "description": "Daily combined report: batch spot prices for up to 5 tokens plus a full profile screen of one watch token, compiled into one message",
+      "trigger": "Daily at 09:00",
+      "cost_usd_per_run": 0.01,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-prices",
+        "/token-profile"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/token-screener-combo/token-screener-combo.json",
+      "repo_path": "token-screener-combo/",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "tx-confirmation-watcher",
+      "name": "Tx Confirmation Watcher",
+      "description": "Polls one transaction hash every 5 minutes and alerts once when it is final on chain (the API reports status, not a confirmation count); deactivate after the alert",
+      "trigger": "Every 5 minutes",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/tx"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/tx-confirmation-watcher/tx-confirmation-watcher.json",
+      "repo_path": "tx-confirmation-watcher/",
+      "cost_note": "US$0.002 per poll",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "wallet-watch",
+      "name": "Wallet Watch",
+      "description": "Watches a wallet's native (+ optional token) balance and inbound transfers on Base (or another supported chain); alerts on balance moves beyond a threshold or new inbound transfers",
+      "trigger": "Hourly",
+      "cost_usd_per_run": null,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/balance",
+        "/token-transfers",
+        "/token-balance"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/wallet-watch/wallet-watch.json",
+      "repo_path": "wallet-watch/",
+      "cost_note": "US$0.003\u20130.005",
+      "chains": [
+        "base"
+      ]
+    },
+    {
+      "slug": "web-page-change-monitor",
+      "name": "Web Page Change Monitor",
+      "description": "Extracts a web page's text on a schedule and alerts only when the content actually changes",
+      "trigger": "Hourly",
+      "cost_usd_per_run": 0.005,
+      "apis_used": [
+        "Fetch + Extract"
+      ],
+      "routes": [
+        "/extract"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/web-page-change-monitor/web-page-change-monitor.json",
+      "repo_path": "web-page-change-monitor/",
+      "cost_note": "US$0.005 (US$0.12/day)"
+    },
+    {
+      "slug": "whale-transfer-alert",
+      "name": "Whale Transfer Alert",
+      "description": "Watches one wallet's transfers of one token and alerts on transfers at/above a whole-token minimum. Wallet-scoped by API design \u2014 there is no global per-token transfer listing; the README documents the compromise",
+      "trigger": "Every 15 minutes",
+      "cost_usd_per_run": 0.002,
+      "apis_used": [
+        "Chain Data"
+      ],
+      "routes": [
+        "/token-transfers"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/AgentLogicHQ/agentlogic-n8n-templates/main/whale-transfer-alert/whale-transfer-alert.json",
+      "repo_path": "whale-transfer-alert/",
+      "chains": [
+        "base"
+      ]
+    }
+  ]
+}
