@@ -1,0 +1,403 @@
+{
+  "connections": {
+    "Build Verify Query": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GET /verify",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config — EDIT ME": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Verify Query",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Evaluate Result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Verified?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GET /verify": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Evaluate Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Notify Review": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Review",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Review Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Notify Review",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Verified Output": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond — Verified",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Verified?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Verified Output",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Review Output",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Webhook — Business Verify Check": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config — EDIT ME",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "name": "Business Verify Onboarding Check",
+  "nodes": [
+    {
+      "id": "a1111111-1111-4111-8111-111111111111",
+      "name": "Sticky Note — Setup",
+      "parameters": {
+        "color": 4,
+        "content": "## Business Verify Onboarding Check\n\n**Setup**\n1. Open the **Config — EDIT ME** node and replace `al1_REPLACE_ME` with your own AgentLogic API key. Never share or commit a real key.\n2. Optionally set `reviewWebhookUrl` in the same node to a URL that should receive review alerts. If left empty, the **Notify Review** node will fail on the review branch (see README).\n3. Activate the workflow, then POST to the webhook.\n\n**Webhook**\n- Method: POST\n- Path: `business-verify-check`\n- Expected JSON payload:\n```json\n{\n  \"businessName\": \"Example Co.\",\n  \"websiteUrl\": \"https://example.com\",\n  \"province\": \"BC\",\n  \"bn\": \"123456789\",\n  \"country\": \"CA\",\n  \"state\": \"\",\n  \"ein\": \"\"\n}\n```\n`websiteUrl` is required by the API. Registry fields (`bn`, `province`, `country`, `state`, `ein`) are optional and are only sent when non-empty.\n\n**Cost:** US$0.02 per /verify call (standard tier).",
+        "height": 460,
+        "width": 420
+      },
+      "position": [
+        -640,
+        -120
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "a2222222-2222-4222-8222-222222222222",
+      "name": "Webhook — Business Verify Check",
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "business-verify-check",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        -160,
+        0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "b2222222-2222-4222-8222-222222222222"
+    },
+    {
+      "id": "a3333333-3333-4333-8333-333333333333",
+      "name": "Config — EDIT ME",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0000001-0001-4001-8001-000000000001",
+              "name": "apiKey",
+              "type": "string",
+              "value": "al1_REPLACE_ME"
+            },
+            {
+              "id": "c0000002-0002-4002-8002-000000000002",
+              "name": "reviewWebhookUrl",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "position": [
+        80,
+        0
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "a4444444-4444-4444-8444-444444444444",
+      "name": "Build Verify Query",
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst params = new URLSearchParams();\nparams.set('url', input.websiteUrl || '');\nif (input.businessName) params.set('name', input.businessName);\nif (input.bn) params.set('bn', String(input.bn));\nif (input.province) params.set('province', input.province);\nif (input.country) params.set('country', input.country);\nif (input.state) params.set('state', input.state);\nif (input.ein) params.set('ein', input.ein);\nreturn [{ json: { ...input, verifyQueryString: params.toString() } }];"
+      },
+      "position": [
+        320,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "a5555555-5555-4555-8555-555555555555",
+      "name": "GET /verify",
+      "parameters": {
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "url": "=https://business-verify-api.agentlogic.workers.dev/verify?{{ $json.verifyQueryString }}"
+      },
+      "position": [
+        560,
+        0
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "a6666666-6666-4666-8666-666666666666",
+      "name": "Evaluate Result",
+      "parameters": {
+        "jsCode": "const verify = $input.first().json;\nconst build = $('Build Verify Query').first().json;\nconst businessName = build.businessName || '';\nconst websiteUrl = build.websiteUrl || '';\nconst reasons = [];\nif (!verify.exists) reasons.push('Business website does not appear to exist (exists is false).');\nif (!verify.live) reasons.push('Business website is not live (httpStatus: ' + (verify.httpStatus ?? 'unknown') + ').');\nif (verify.httpStatus && (verify.httpStatus < 200 || verify.httpStatus >= 400)) reasons.push('Website returned HTTP status ' + verify.httpStatus + '.');\nif (verify.flawClass === 'major') {\n  reasons.push('Website flaw class is \"major\".');\n} else if (verify.flawClass !== 'clean' && verify.flawClass !== 'minor') {\n  reasons.push('Website flaw class is ' + (verify.flawClass === null || verify.flawClass === undefined ? 'null' : '\"' + verify.flawClass + '\"') + ' (expected \"clean\" or \"minor\").');\n}\nconst verdicts = [];\nfor (const key of ['canada', 'usa']) {\n  if (verify[key] && verify[key].verdict) verdicts.push({ jurisdiction: key, verdict: verify[key].verdict });\n}\nconst registryChecked = verdicts.length > 0;\nfor (const v of verdicts) {\n  if (v.verdict !== 'match') reasons.push('Registry verdict for ' + v.jurisdiction + ' is \"' + v.verdict + '\" (expected \"match\").');\n}\nif (Array.isArray(verify.topFlaws)) {\n  for (const flaw of verify.topFlaws) {\n    if (flaw && flaw.summary) reasons.push('Flaw (' + (flaw.severity || 'unknown severity') + '): ' + flaw.summary);\n  }\n}\nconst siteOk = verify.exists === true && verify.live === true;\nconst flawsOk = verify.flawClass === 'clean' || verify.flawClass === 'minor';\nconst registryOk = verdicts.every((v) => v.verdict === 'match');\nconst verified = siteOk && flawsOk && registryOk;\nreturn [{ json: { decision: verified ? 'verified' : 'review', businessName, websiteUrl, registryChecked, reasons: verified ? [] : reasons, reviewWebhookUrl: build.reviewWebhookUrl || '', verifyResponse: verify } }];"
+      },
+      "position": [
+        800,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "a7777777-7777-4777-8777-777777777777",
+      "name": "Verified?",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d0000001-0001-4001-8001-000000000001",
+              "leftValue": "={{ $json.decision }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "verified"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "position": [
+        1040,
+        0
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888888",
+      "name": "Verified Output",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e0000001-0001-4001-8001-000000000001",
+              "name": "status",
+              "type": "string",
+              "value": "verified"
+            },
+            {
+              "id": "e0000002-0002-4002-8002-000000000002",
+              "name": "businessName",
+              "type": "string",
+              "value": "={{ $json.businessName }}"
+            },
+            {
+              "id": "e0000003-0003-4003-8003-000000000003",
+              "name": "websiteUrl",
+              "type": "string",
+              "value": "={{ $json.websiteUrl }}"
+            },
+            {
+              "id": "e0000004-0004-4004-8004-000000000004",
+              "name": "registryChecked",
+              "type": "boolean",
+              "value": "={{ $json.registryChecked }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        1280,
+        -120
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "a9999999-9999-4999-8999-999999999999",
+      "name": "Review Output",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f0000001-0001-4001-8001-000000000001",
+              "name": "status",
+              "type": "string",
+              "value": "review"
+            },
+            {
+              "id": "f0000002-0002-4002-8002-000000000002",
+              "name": "businessName",
+              "type": "string",
+              "value": "={{ $json.businessName }}"
+            },
+            {
+              "id": "f0000003-0003-4003-8003-000000000003",
+              "name": "websiteUrl",
+              "type": "string",
+              "value": "={{ $json.websiteUrl }}"
+            },
+            {
+              "id": "f0000004-0004-4004-8004-000000000004",
+              "name": "reasons",
+              "type": "array",
+              "value": "={{ $json.reasons }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        1280,
+        140
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4
+    },
+    {
+      "id": "b1010101-0101-4101-8101-010101010101",
+      "name": "Notify Review",
+      "parameters": {
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify({ status: $json.status, businessName: $json.businessName, websiteUrl: $json.websiteUrl, reasons: $json.reasons }) }}",
+        "method": "POST",
+        "options": {
+          "timeout": 15000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "url": "={{ $('Evaluate Result').first().json.reviewWebhookUrl }}"
+      },
+      "position": [
+        1520,
+        140
+      ],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "b2020202-0202-4202-8202-020202020202",
+      "name": "Respond — Verified",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "position": [
+        1520,
+        -120
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    },
+    {
+      "id": "b3030303-0303-4303-8303-030303030303",
+      "name": "Respond — Review",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ $('Review Output').first().json }}"
+      },
+      "position": [
+        1760,
+        140
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4
+    }
+  ],
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0
+}
