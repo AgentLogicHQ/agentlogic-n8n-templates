@@ -1,0 +1,265 @@
+{
+  "name": "Broken Link Monitor \u2014 AgentLogic Site Intel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Broken Link Monitor \u2014 AgentLogic Site Intel\n\nWeekly broken-link watch. Each run audits the Config page's links through `/links` and posts to your alert webhook only when at least one link is dead.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME**: your own AgentLogic API key (`al1_...`), the page `url`, and the alert webhook URL. The key goes in the `X-API-Key` header. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.01 per run (weekly). See README.md.\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "c2715a22-a91c-4548-80d8-736e296e813f",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "a28216c9-575f-4173-a057-4d43abe52256",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9a422c32-05b4-490a-9ec1-9928cc682037",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "c28fdfcd-896a-4857-93fe-7b689936cf5c",
+              "name": "url",
+              "value": "https://example.com",
+              "type": "string"
+            },
+            {
+              "id": "b04ba9b0-766c-468c-ae3b-6e9ef514930d",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00c2cc8c-a8b7-4c72-824e-b3929421ca82",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://site-intel-api.agentlogic.workers.dev/links?url=' + encodeURIComponent($('Config \u2014 EDIT ME').first().json.url) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "24ad9b07-1c32-4ad8-97ce-84a07a2c0038",
+      "name": "Call Links",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst data = $input.first().json || {};\nif (data.ok === false || data.error) {\n  return [{ json: { alertText: '', alertReady: false, status: 'check-failed', error: data.error || 'links check failed', brokenCount: 0 } }];\n}\nconst dead = Array.isArray(data.dead) ? data.dead : [];\nconst redirecting = Array.isArray(data.redirecting) ? data.redirecting : [];\nconst fmt = (r) => '- ' + (r.url || 'unknown') + ' -> ' + (r.status == null ? 'no response' : 'HTTP ' + r.status) + (r.location ? ' -> ' + r.location : '') + (r.error ? ' (' + r.error + ')' : '');\nconst lines = ['Broken Link Monitor \u2014 ' + (data.finalUrl || data.url || cfg.url),\n  'Links checked: ' + (data.linksChecked != null ? data.linksChecked : 'unknown') + ' of ' + (data.linksFound != null ? data.linksFound : 'unknown') + ' found | broken: ' + dead.length + ' | redirecting: ' + redirecting.length];\nif (dead.length) { lines.push('Broken:'); dead.slice(0, 25).forEach((r) => lines.push(fmt(r))); }\nreturn [{ json: { alertText: lines.join('\\n'), alertReady: dead.length > 0, status: dead.length ? 'broken-found' : 'clean', brokenCount: dead.length, redirectingCount: redirecting.length, checkedCount: data.linksChecked != null ? data.linksChecked : null } }];",
+        "options": {}
+      },
+      "id": "0d75c314-d5bd-44e6-a731-94e950d4e899",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a317e5f-6695-4bc9-9907-51f042a53f7b",
+              "leftValue": "={{ $json.alertReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "49d59355-e838-4fc6-b5fb-4d01faa8d702",
+      "name": "Any Broken?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b0e461f1-6be9-4823-a935-17b7fdc4b995",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "0737cbf3-ac16-4233-a4b0-6bb00f6eb7e7",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        640,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Call Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Links": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Any Broken?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Broken?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
