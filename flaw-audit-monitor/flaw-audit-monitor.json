@@ -1,0 +1,203 @@
+{
+  "name": "Flaw Audit Monitor \u2014 AgentLogic Flaw Audit",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Flaw Audit Monitor \u2014 AgentLogic Flaw Audit\n\nScheduled report. Each run calls the AgentLogic API once with your key and always posts the report to your alert webhook.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key `al1_...`, the target, and the alert webhook URL). The key goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.05 per run (monthly).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "5790a4c7-1d34-44ca-b237-9d87e9233c0e",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "ab136c8b-5cf5-405d-b955-e5734b35e57b",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "88b566a8-5125-4a1e-ab40-2c14efd79398",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "0344cf30-e080-4d06-9892-45682d8addfe",
+              "name": "url",
+              "value": "https://example.com",
+              "type": "string"
+            },
+            {
+              "id": "c67564ab-7d19-4298-8737-eef13789710b",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c246f67b-30b4-495c-8fff-d61b6f87cbf4",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://flaw-audit-api.agentlogic.workers.dev/audit",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $('Config \u2014 EDIT ME').first().json.url }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "9c6bebe8-4630-407d-86e7-9fc670607c0f",
+      "name": "Call Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst data = $input.first().json || {};\nconst sd = $getWorkflowStaticData('global');\nconst errText = (e) => (typeof e === 'string' ? e : ((e && e.message) || JSON.stringify(e || {})));\nif (data.ok === false || data.error) {\n  return [{ json: { alertText: 'Flaw Audit Monitor \u2014 the /audit call failed for ' + cfg.url + ': ' + errText(data.error || 'unknown error'), score: null } }];\n}\nconst flaws = Array.isArray(data.flaws) ? data.flaws : [];\nconst prev = typeof sd.flawAuditMonitor === 'object' && sd.flawAuditMonitor ? sd.flawAuditMonitor : null;\nconst lines = ['Flaw Audit Monitor \u2014 ' + (data.url || cfg.url),\n  'Score: ' + (data.score != null ? data.score + '/100' : 'unknown') + (prev && prev.score != null && data.score != null ? ' (was ' + prev.score + '/100)' : ''),\n  'Flaws: ' + (data.flawCount != null ? data.flawCount : flaws.length)];\nflaws.slice(0, 15).forEach((f) => lines.push('- [' + (f.severity || '?') + '] ' + (f.summary || f.type || 'flaw')));\nsd.flawAuditMonitor = { score: data.score != null ? data.score : null, at: new Date().toISOString() };\nreturn [{ json: { alertText: lines.join('\\n'), score: data.score != null ? data.score : null } }];",
+        "options": {}
+      },
+      "id": "b8f53968-f3ad-4942-91db-1ce7d03650e5",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1ebdf1b3-87fa-43a8-9b19-c18351ce321d",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Call Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Audit": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
