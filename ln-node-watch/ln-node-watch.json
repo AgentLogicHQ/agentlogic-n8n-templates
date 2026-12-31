@@ -1,0 +1,199 @@
+{
+  "name": "Lightning Node Watch \u2014 AgentLogic Chain Data",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Lightning Node Watch \u2014 AgentLogic Chain Data\n\nScheduled report. Each run calls the AgentLogic API once with your key and always posts the report to your alert webhook.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key `al1_...`, the target, and the alert webhook URL). The key goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.002 per run (daily).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "1d9d426e-3852-473d-bd1f-41b40eded685",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "e5227ad4-26d8-4a68-964e-3a6358a7f152",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "af27d16f-1ae6-4928-b042-5b76dcd10bc0",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "6f4c9a88-1d3b-4b68-b41f-af55413773f3",
+              "name": "pubkey",
+              "value": "02_REPLACE_WITH_NODE_PUBKEY",
+              "type": "string"
+            },
+            {
+              "id": "f80477f4-b9e5-45dc-aa09-47813549bf8e",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "164ab23e-9b38-4c19-813d-2a2b41a406bd",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://chain-data-api.agentlogic.workers.dev/ln-node?pubkey=' + encodeURIComponent($('Config \u2014 EDIT ME').first().json.pubkey) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "f501beba-3c43-4f45-bf53-494168113c4a",
+      "name": "Call LN Node",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst data = $input.first().json || {};\nconst errText = (e) => (typeof e === 'string' ? e : ((e && e.message) || JSON.stringify(e || {})));\nif (data.ok === false || data.error) {\n  return [{ json: { alertText: 'Lightning Node Watch \u2014 the /ln-node call failed: ' + errText(data.error || 'unknown error'), found: false } }];\n}\nif (data.found === false) {\n  return [{ json: { alertText: 'Lightning Node Watch \u2014 node not found in the public graph: ' + (data.pubkey || 'unknown pubkey'), found: false } }];\n}\nconst lines = ['AgentLogic \u2014 Lightning Node Watch',\n  'Node: ' + (data.alias || 'unknown') + ' (' + (data.pubkey || '') + ')',\n  'Capacity: ' + (data.capacity != null ? data.capacity + ' BTC' : 'unknown') + (data.capacitySats != null ? ' (' + data.capacitySats + ' sats)' : ''),\n  'Channels: ' + (data.channelCount != null ? data.channelCount : 'unknown') + ' open now; ' + (data.openedChannelCount != null ? data.openedChannelCount : 'unknown') + ' opened all-time, ' + (data.closedChannelCount != null ? data.closedChannelCount : 'unknown') + ' closed',\n  'First seen: ' + (data.firstSeenIso || 'unknown'),\n  'Location: ' + (data.country || 'not announced') + (data.city ? ' (' + data.city + ')' : '')];\nreturn [{ json: { alertText: lines.join('\\n'), found: true, alias: data.alias || null } }];",
+        "options": {}
+      },
+      "id": "62eb9d54-d20f-4f05-82fd-4516640934d9",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1b97c78a-2fbc-4e3d-b6e6-f5bb44fda7e2",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Call LN Node",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call LN Node": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
