@@ -1,0 +1,199 @@
+{
+  "name": "AI Visibility Tracker \u2014 AgentLogic Site Intel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AI Visibility Tracker \u2014 AgentLogic Site Intel\n\nScheduled report. Each run calls the AgentLogic API once with your key and always posts the report to your alert webhook.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key `al1_...`, the target, and the alert webhook URL). The key goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.05 per run (monthly).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "1e92d986-4f18-4d55-90f0-0c1707d523b0",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "d9b6bd79-5540-4c35-a81e-800994fd5006",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9534486-8113-42fe-b8fc-96c50d0fc5db",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "ca04823a-c349-41b2-bbd1-acb0ad7c94e7",
+              "name": "url",
+              "value": "https://example.com",
+              "type": "string"
+            },
+            {
+              "id": "5a3d9654-d7d9-4648-add4-e9ea3837a515",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5b4a4089-5012-4dd1-91c2-4687b1eed1f9",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://site-intel-api.agentlogic.workers.dev/ai-visibility?url=' + encodeURIComponent($('Config \u2014 EDIT ME').first().json.url) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "eeb8e540-7d94-471a-a7cc-41f1c37e6662",
+      "name": "Call AI Visibility",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst data = $input.first().json || {};\nconst sd = $getWorkflowStaticData('global');\nconst errText = (e) => (typeof e === 'string' ? e : ((e && e.message) || JSON.stringify(e || {})));\nif (data.ok === false || data.error) {\n  return [{ json: { alertText: 'AI Visibility Tracker \u2014 the /ai-visibility call failed for ' + cfg.url + ': ' + errText(data.error || 'unknown error'), score: null } }];\n}\nconst audit = data.audit || {};\nconst scaled = audit.scaledScore != null ? audit.scaledScore : (data.scaledScore != null ? data.scaledScore : null);\nconst prev = typeof sd.aiVisibilityTracker === 'object' && sd.aiVisibilityTracker ? sd.aiVisibilityTracker : null;\nconst gaps = Array.isArray(data.gaps) ? data.gaps : [];\nconst lines = ['AI Visibility Tracker \u2014 ' + (data.finalUrl || data.url || cfg.url),\n  'Scaled score: ' + (scaled != null ? scaled + '/100' : 'unknown') + (prev && prev.score != null && scaled != null ? ' (was ' + prev.score + '/100)' : ''),\n  'Band: ' + (audit.band || 'unknown') + ' | coverage: ' + (audit.coveragePct != null ? audit.coveragePct + '%' : 'unknown') + ' of the rubric is website-verifiable',\n  'Scored gaps: ' + gaps.length];\ngaps.slice(0, 10).forEach((g) => lines.push('- ' + (g.label || g.id || 'gap') + ': ' + (g.earned != null && g.max != null ? g.earned + '/' + g.max : '')));\nsd.aiVisibilityTracker = { score: scaled, at: new Date().toISOString() };\nreturn [{ json: { alertText: lines.join('\\n'), score: scaled } }];",
+        "options": {}
+      },
+      "id": "f83ccf7f-6208-4efe-a27f-9e8fd1f15a4b",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "efb63c52-32ca-47ce-bb64-0c0b18966de7",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Call AI Visibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call AI Visibility": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
