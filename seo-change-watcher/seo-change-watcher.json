@@ -1,0 +1,265 @@
+{
+  "name": "SEO Change Watcher \u2014 AgentLogic Site Intel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## SEO Change Watcher \u2014 AgentLogic Site Intel\n\nScheduled monitor. Each run calls the AgentLogic API once with your key, compares the result with the previous run stored in workflow static data, and posts to your alert webhook only when the Decide step says so. The first run stores a silent baseline.\n\n**Setup**\n1. Open **Config \u2014 EDIT ME** and fill in every field (your own AgentLogic API key `al1_...`, the target, and the alert webhook URL). The key goes in the `X-API-Key` header and counts against your key's monthly quota. Never share a real key in a shared/exported workflow.\n2. Leave the workflow **inactive** until Config is filled in, then activate it.\n\n**Cost:** US$0.05 per run (weekly).\n\nCore n8n nodes only. No custom or community packages.",
+        "height": 1240,
+        "width": 880,
+        "color": 4
+      },
+      "id": "8d74f0ad-c7c6-4aaa-b87f-224130af9aec",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "c934249e-7973-4d07-be8a-08f9bdcd908e",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7e30ce9b-2294-4aab-b01b-02b49eab5d07",
+              "name": "apiKey",
+              "value": "al1_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "15c625ab-2dfa-49fa-85b2-ebc10a4d15e1",
+              "name": "url",
+              "value": "https://example.com",
+              "type": "string"
+            },
+            {
+              "id": "f246a212-94fa-4e94-9d80-0c4aa828995e",
+              "name": "alertWebhookUrl",
+              "value": "https://REPLACE_ME/alert-webhook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6e996f81-6aa7-41a9-ad9f-2a4d68123e40",
+      "name": "Config \u2014 EDIT ME",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://site-intel-api.agentlogic.workers.dev/seo?url=' + encodeURIComponent($('Config \u2014 EDIT ME').first().json.url) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $('Config \u2014 EDIT ME').first().json.apiKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "be17ffd7-97b6-4135-bc2c-68dfb773ba35",
+      "name": "Call SEO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\nconst cfg = $('Config \u2014 EDIT ME').first().json;\nconst data = $input.first().json || {};\nconst sd = $getWorkflowStaticData('global');\nif (data.ok === false || data.error) {\n  return [{ json: { alertReady: false, alertText: '', status: 'check-failed', error: data.error || 'seo check failed' } }];\n}\nconst textOf = (v) => {\n  if (v === null || v === undefined) return null;\n  if (typeof v === 'string') return v;\n  if (typeof v === 'object') return v.text !== undefined ? v.text : null;\n  return null;\n};\nconst headings = data.headings && typeof data.headings === 'object' ? data.headings : {};\nconst snap = {\n  title: textOf(data.title),\n  description: textOf(data.description),\n  h1Texts: Array.isArray(headings.h1Texts) ? headings.h1Texts : [],\n  canonical: data.canonical !== undefined ? data.canonical : null,\n  robotsMeta: data.robotsMeta !== undefined ? data.robotsMeta : null,\n  score: data.score != null ? data.score : null,\n};\nconst prev = typeof sd.seoChangeWatcher === 'object' && sd.seoChangeWatcher ? sd.seoChangeWatcher : null;\nconst changes = [];\nif (prev) {\n  if (prev.title !== snap.title) changes.push('Title: \"' + (prev.title || 'none') + '\" -> \"' + (snap.title || 'none') + '\"');\n  if (prev.description !== snap.description) changes.push('Meta description changed');\n  if (JSON.stringify(prev.h1Texts) !== JSON.stringify(snap.h1Texts)) changes.push('H1 headings changed (' + (prev.h1Texts || []).length + ' -> ' + snap.h1Texts.length + ')');\n  if (prev.canonical !== snap.canonical) changes.push('Canonical: ' + (prev.canonical || 'none') + ' -> ' + (snap.canonical || 'none'));\n  if (prev.robotsMeta !== snap.robotsMeta) changes.push('Robots meta: ' + (prev.robotsMeta || 'none') + ' -> ' + (snap.robotsMeta || 'none'));\n  if (prev.score !== snap.score) changes.push('SEO score: ' + prev.score + ' -> ' + snap.score);\n}\nconst alertReady = changes.length > 0;\nsd.seoChangeWatcher = snap;\nreturn [{ json: { alertReady, alertText: alertReady ? 'SEO Change Watcher \u2014 ' + (data.url || cfg.url) + '\\n' + changes.map((c) => '- ' + c).join('\\n') : '', status: prev ? (alertReady ? 'changed' : 'unchanged') : 'baseline', changes } }];",
+        "options": {}
+      },
+      "id": "a406241f-09b8-42ae-b610-cc9b82505743",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d0ca3905-0859-4425-9f64-be4e8757e8a9",
+              "leftValue": "={{ $json.alertReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "eb18b7bb-54c0-4d46-94f1-730bb4270c64",
+      "name": "Alert Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config \u2014 EDIT ME').first().json.alertWebhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.alertText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b51589f2-9aed-449e-a81e-726ae7056b72",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "3f2b0a4f-747a-4214-9f48-1967831f7605",
+      "name": "No Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        640,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config \u2014 EDIT ME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config \u2014 EDIT ME": {
+      "main": [
+        [
+          {
+            "node": "Call SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call SEO": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Alert Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Ready?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
